@@ -1,0 +1,78 @@
+# FASE.md — Hoja de ruta de BenaVente
+
+Plan de ejecución por fases. Marcar cada casilla solo cuando exista evidencia (test, build o verificación en navegador). El detalle de reglas está en `AGENTS.md`; el estado resumido, en `MEMORY.md`.
+
+## Fase 0 — Fundación del repo (en curso)
+- [x] Repo nuevo clonado en `C:\Users\roman\Desktop\funval\E-comerce-BenaVente-` (`main`, remoto `origin`).
+- [x] `AGENTS.md`, `MEMORY.md` y `FASE.md` con reglas, estado y hoja de ruta.
+- [x] Skills en `.agents/skills/`: `dreamina-canvas-cli`, `scroll-world` y superpowers (15 skills + licencia). También instaladas en `C:\Users\roman\.agents\skills`.
+- [x] Proyecto Neon propio `benavente` creado (Ohio) con `DATABASE_URL` pooled y `DIRECT_URL` directa en `api/.env`.
+- [x] Claves de MockPay copiadas desde Render a `api/.env` (sandbox, sin exponerlas en git).
+- [ ] Primer commit y push a `origin/main` verificados.
+- [ ] Proyectos de Vercel creados/verificados (se conectan en Fase 1).
+
+## Fase 1 — Spike de riesgo y API base en Vercel
+Objetivo: confirmar NestJS + Prisma 7 + Neon + MockPay + CORS funcionando en una función serverless de Vercel antes de construir la tienda.
+- [ ] Auditar la API copiada en `api/` y limpiar restos de Render (`render.yaml`, README, nombres POS).
+- [ ] Adaptar Prisma 7 a Neon (pooled en runtime, directa en migraciones) y migrar el esquema base a `benavente`.
+- [ ] Seed base en Neon y prueba de login contra la API local.
+- [ ] Handler serverless de NestJS para Vercel (`api/index.ts` + `vercel.json`), build con `prisma generate` y migraciones controladas.
+- [ ] Probar `GET /health`, Swagger y login una vez desplegada `benavente-api`; configurar CORS para `benavente.vercel.app`, previews y localhost.
+- [ ] Crear `web/` vacío compilable (Vite + React + TS + Tailwind) y desplegar `benavente` como placeholder.
+- [ ] Prueba de fuego MockPay sandbox desde la API desplegada (crear intención y simular webhook).
+- [ ] Si Vercel falla con NestJS/Prisma, activar plan B documentado (Render free + ping) y dejarlo anotado en `MEMORY.md`.
+
+## Fase 2 — Backend funcional de BenaVente
+- [ ] Esquema Prisma ampliado: `Role.WAREHOUSE`, `ProductVariant`, `ProductImage`, `Address`, `SaleStatusEvent`; en `Product`: `compareAtPrice`, `featured`; en `Sale`: `currency`, `exchangeRate`; en `SaleItem`: `variantId`; en `InventoryMovement`: `variantId`; settings nuevos (`exchange_rate`, `shipping_cost`, `free_shipping_threshold`).
+- [ ] Migración Prisma aplicada a Neon y seed BenaVente idempotente: 4 usuarios (admin, vendedor, almacén, cliente), 4 categorías, 12 productos con variantes talla/color, stock inicial, imágenes locales y settings.
+- [ ] Catálogo público: `GET /products` con filtros (categoría, talla, precio, búsqueda, orden), `GET /products/:slug` con variantes, imágenes y relacionados; categorías activas.
+- [ ] Carrito por variante: invitado (`sessionId`) y autenticado, fusión al login, validación de stock y precios.
+- [ ] Pedidos: creación online transaccional, `PICKUP`/`DELIVERY`, envío gratis desde umbral, `Sale.currency/exchangeRate`, `unitCost`/`taxRate` reales; `GET /orders/my`, detalle, cancelación con reposición de stock y `SaleStatusEvent`.
+- [ ] Pagos MockPay: intención en USD (conversión desde PEN si aplica), webhook idempotente, descuento atómico de stock por variante, botón sandbox de confirmación.
+- [ ] Direcciones del cliente: CRUD `/addresses` con dueño validado.
+- [ ] Settings: `GET /settings/public` y CRUD admin + `GET /settings/admin`; tipo de cambio, envío y umbral.
+- [ ] Inventario y kárdex por variante: stock bajo, movimientos, ajuste por rol `WAREHOUSE`/`ADMIN`.
+- [ ] Panel admin API: dashboard (ventas, pedidos pendientes, stock bajo), gestión de pedidos con transiciones por rol, CRUD productos + variantes + imágenes, usuarios (solo admin).
+- [ ] Endpoints POS reutilizados y corregidos para trabajar por variante y en PEN/USD.
+- [ ] Tests vitest verdes para totales/moneda, stock, transiciones y permisos; `pnpm build` verde; deploy actualizado.
+
+## Fase 3 — Marca y assets de BenaVente
+- [ ] Tokens de diseño (hueso, tinta, cobalto; Bricolage Grotesque + DM Sans) y componentes base.
+- [ ] Generar con `dreamina-canvas-cli`: 12 fotos de producto (fondo limpio, consistentes), 1 hero de campaña, 1 imagen editorial "nosotros" y favicon/OG.
+- [ ] Optimizar a WebP en `web/public/images/` y registrar créditos/alt.
+- [ ] Definir microcopy de marca (español, tono cercano y peruano, sin inventar datos falsos).
+
+## Fase 4 — Tienda web pública
+- [ ] Shell: header con logo, navegación, buscador, selector de moneda `S/ | US$` y carrito; footer; rutas con React Router; layout responsive 375–1440.
+- [ ] Inicio editorial: hero de campaña, categorías, destacados, beneficios y CTA a catálogo.
+- [ ] Catálogo `/tienda`: filtros por categoría/talla/precio, búsqueda, orden y paginación; estados vacío/carga/error.
+- [ ] Ficha de producto: galería, selector color/talla con stock real, precio en ambas monedas, cantidad, agregar al carrito, relacionados y JSON-LD `Product`.
+- [ ] Carrito lateral y página: cambiar cantidades, eliminar, resumen con envío y totales en ambas monedas; persistencia de invitado.
+- [ ] Auth: registro, login, refresh, logout; página `/login` con recuadro «Accesos de prueba»; fusión de carrito.
+- [ ] Checkout: recojo/delivery, direcciones guardadas, creación de pedido, pago MockPay (abrir checkout + polling + confirmación sandbox), página de gracias.
+- [ ] Cuenta: perfil, direcciones y «Mis pedidos» con detalle, línea de tiempo y cancelación cuando corresponda.
+- [ ] SEO por página, JSON-LD, `sitemap.xml`/`robots.txt`, accesibilidad AA y estados de foco.
+- [ ] Lógica pura en `web/src/logic/` (dinero, totales de carrito/envío, variantes, validaciones, estados) con tests `node --test`.
+
+## Fase 5 — Panel administrativo y POS
+- [ ] Layout `/admin` protegido por rol con navegación filtrada según permisos.
+- [ ] Dashboard: KPIs de ventas, pedidos pendientes, stock bajo y últimos pedidos.
+- [ ] Pedidos: tabla con filtros, detalle, línea de tiempo y acciones por rol (`PREPARING`, `SHIPPED`, `DELIVERED`, `COMPLETED`, cancelar).
+- [ ] Productos: CRUD con categorías, imágenes, precios/costos, destacado y matriz de variantes talla/color/SKU/stock.
+- [ ] Inventario: stock bajo, kárdex con filtros y ajustes de stock por variante.
+- [ ] POS: abrir/cerrar caja, búsqueda de productos, ticket, venta en efectivo/tarjeta/transferencia con vuelto, descuento de stock y últimas ventas.
+- [ ] Ajustes (solo admin): tipo de cambio, costo de envío, umbral de envío gratis, IGV y datos de tienda.
+- [ ] Permisos verificados por rol: admin, vendedor (POS/pedidos), almacén (pedidos/inventario), cliente bloqueado en `/admin`.
+
+## Fase 6 — QA, datos demo y despliegue final
+- [ ] Script de reset de datos transaccionales + GitHub Action semanal y disparo manual (secretos en GitHub Actions, nunca en el repo).
+- [ ] README en español con descripción, stack, capturas, URLs, credenciales de prueba, variables de entorno y comandos.
+- [ ] Prueba E2E completa en producción: registro/cliente demo → compra con variante → MockPay sandbox → pedido `PAID` → stock y kárdex descontados → avance a `DELIVERED` → cancelación con reposición en otro pedido → venta POS con caja.
+- [ ] Revisión 1440/768/375, consola 0 errores, rendimiento aceptable, enlaces y SEO.
+- [ ] Verificar que `web` y `api` en Vercel quedan en `main` con variables de entorno de producción.
+
+## Fase 7 — Integración al portafolio
+- [ ] Spec `specs/022-proyecto-full-stack/spec.md` (y plan si aplica) en el repo del portafolio.
+- [ ] `CASE_STUDIES` en `src/data/cv.ts`: entrada BenaVente con `liveUrl` y `repoUrl`; `AboutProjects.tsx` muestra ambos enlaces.
+- [ ] Sección/caso destacado «Proyecto full stack» en `/casos` + teaser en inicio con captura real 1200×760, stack y botones «Abrir la tienda» / «Ver código» (sin tocar el carrusel de 3 demos).
+- [ ] Actualizar `llms.txt`, `sitemap`/metadatos, probar build + prerender y verificar 375/768/1440; actualizar `MEMORY.md` del portafolio y desplegar.
