@@ -20,17 +20,41 @@ export const PRODUCT_SORTS = [
 
 export type ProductSort = (typeof PRODUCT_SORTS)[number];
 
+function toBoolean(value: unknown): unknown {
+  if (value === 'true' || value === true) return true;
+  if (value === 'false' || value === false) return false;
+  return value;
+}
+
 export class QueryProductsDto extends PaginationQueryDto {
-  @ApiPropertyOptional({ description: 'Busca por nombre, SKU o código de barras' })
+  @ApiPropertyOptional({ description: 'Busca por nombre, SKU, descripción o SKU de variante' })
   @IsOptional()
   @IsString()
   @MaxLength(160)
   search?: string;
 
-  @ApiPropertyOptional({ description: 'Filtra por categoría' })
+  @ApiPropertyOptional({ description: 'Filtra por categoría (id)' })
   @IsOptional()
   @IsString()
   categoryId?: string;
+
+  @ApiPropertyOptional({ description: 'Filtra por categoría (slug)' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  categorySlug?: string;
+
+  @ApiPropertyOptional({ example: 'M', description: 'Filtra por talla disponible' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(30)
+  size?: string;
+
+  @ApiPropertyOptional({ example: 'Hueso', description: 'Filtra por color disponible' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  color?: string;
 
   @ApiPropertyOptional({ minimum: 0 })
   @IsOptional()
@@ -48,13 +72,15 @@ export class QueryProductsDto extends PaginationQueryDto {
 
   @ApiPropertyOptional({ description: 'Solo productos con stock disponible' })
   @IsOptional()
-  @Transform(({ value }) => {
-    if (value === 'true' || value === true) return true;
-    if (value === 'false' || value === false) return false;
-    return value;
-  })
+  @Transform(({ value }) => toBoolean(value))
   @IsBoolean()
   inStock?: boolean;
+
+  @ApiPropertyOptional({ description: 'Solo productos destacados' })
+  @IsOptional()
+  @Transform(({ value }) => toBoolean(value))
+  @IsBoolean()
+  featured?: boolean;
 
   @ApiPropertyOptional({ enum: PRODUCT_SORTS, default: 'newest' })
   @IsOptional()

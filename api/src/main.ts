@@ -10,6 +10,31 @@ import { LoggingInterceptor } from './common/logging.interceptor.js';
 import { TransformInterceptor } from './common/transform.interceptor.js';
 import { PrismaExceptionFilter } from './prisma/prisma-exception.filter.js';
 
+function buildAllowedOriginMatcher(patterns: string[]) {
+  const exact = new Set<string>();
+  const regexes: RegExp[] = [];
+
+  for (const raw of patterns) {
+    const pattern = raw.trim();
+    if (!pattern) continue;
+    if (pattern.includes('*')) {
+      const escaped = pattern
+        .split('*')
+        .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+        .join('.*');
+      regexes.push(new RegExp(`^${escaped}$`));
+    } else {
+      exact.add(pattern);
+    }
+  }
+
+  return (origin: string | undefined): boolean => {
+    if (!origin) return true; // server-to-server, curl, health checks
+    if (exact.has(origin)) return true;
+    return regexes.some((regex) => regex.test(origin));
+  };
+}
+
 async function bootstrap(): Promise<void> {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
 
@@ -32,38 +57,55 @@ async function bootstrap(): Promise<void> {
     new TransformInterceptor(),
   );
 
+  const isOriginAllowed =
+    corsOrigin.trim() === '*'
+      ? () => true
+      : buildAllowedOriginMatcher(corsOrigin.split(','));
+
   app.enableCors({
-    origin:
-      corsOrigin === '*'
-        ? true
-        : corsOrigin.split(',').map((origin) => origin.trim()),
+    origin: (origin, callback) => {
+      if (isOriginAllowed(origin)) {
+        callback(null, true);
+      } else {
+        callback(null, false);
+      }
+    },
     credentials: true,
+    methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
   });
 
   app.set('trust proxy', 1);
   app.enableShutdownHooks();
 
+  const serverUrl = process.env.VERCEL_URL
+    ? `https://${process.env.VERCEL_URL}`
+    : `http://localhost:${port}`;
+
   const swaggerConfig = new DocumentBuilder()
-    .setTitle('POS & E-commerce API')
+    .setTitle('BenaVente API')
     .setDescription(
-      'Sistema híbrido de Punto de Venta y Comercio Electrónico. ' +
-        'Autenticación JWT con roles ADMIN, CASHIER y CUSTOMER.',
+      'API de BenaVente: tienda online de ropa funcional + panel administrativo y POS. ' +
+        'Autenticación JWT con roles ADMIN, CASHIER, WAREHOUSE y CUSTOMER. ' +
+        'Precios base en soles (PEN) con soporte de cobro en dólares (USD).',
     )
-    .setVersion('1.0.0')
+    .setVersion('2.0.0')
     .addBearerAuth()
     .addTag('Auth', 'Registro, login, refresh y perfil')
     .addTag('Users', 'Gestión de usuarios y roles')
+    .addTag('Addresses', 'Direcciones de entrega del cliente')
     .addTag('Categories', 'Catálogo: categorías')
-    .addTag('Products', 'Catálogo: productos e inventario disponible')
+    .addTag('Products', 'Catálogo: productos, variantes e imágenes')
+    .addTag('Settings', 'Configuración de la tienda (moneda, envío, IGV)')
+    .addTag('Cart', 'Carrito por variante (invitado y autenticado)')
+    .addTag('Orders (E-commerce)', 'Pedidos online y su línea de tiempo')
+    .addTag('Payments', 'Pagos y MockPay sandbox')
+    .addTag('Inventory', 'Inventario, kárdex y stock bajo por variante')
+    .addTag('Sales', 'POS: ventas de caja')
+    .addTag('Cash Sessions', 'Sesiones y movimientos de caja')
+    .addTag('Shipments', 'Envíos y transiciones de pedidos')
+    .addTag('Dashboard', 'KPIs del panel administrativo')
     .addTag('Health', 'Estado del servicio')
-    .addTag(
-      'Payments (MockPay)',
-      'Pasarela sandbox: intención de pago, webhook y retorno',
-    )
-    .addServer(
-      process.env.RENDER_EXTERNAL_URL ?? `http://localhost:${port}`,
-      'Servidor actual',
-    )
+    .addServer(serverUrl, 'Servidor actual')
     .build();
 
   const documentFactory = () => SwaggerModule.createDocument(app, swaggerConfig);

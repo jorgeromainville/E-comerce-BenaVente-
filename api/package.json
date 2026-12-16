@@ -1,8 +1,8 @@
 {
-  "name": "pos-ecommerce-api",
-  "version": "0.1.0",
-  "description": "API REST para el sistema híbrido de Punto de Venta y Comercio Electrónico",
-  "author": "Funval",
+  "name": "benavente-api",
+  "version": "1.0.0",
+  "description": "API REST de BenaVente: tienda online de ropa funcional, panel administrativo y punto de venta",
+  "author": "Jorge Romainville",
   "private": true,
   "license": "UNLICENSED",
   "packageManager": "pnpm@12.15.0",

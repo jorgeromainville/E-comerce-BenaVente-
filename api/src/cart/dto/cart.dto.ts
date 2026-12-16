@@ -1,12 +1,21 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
+import {
+  IsInt,
+  IsNotEmpty,
+  IsOptional,
+  IsString,
+  Max,
+  MaxLength,
+  Min,
+} from 'class-validator';
 
 export class AddToCartDto {
-  @ApiProperty({ example: 'clx123abc...' })
+  @ApiProperty({ example: 'clx123abc...', description: 'ID de la variante talla/color' })
   @IsString()
-  @MaxLength(30)
-  productId!: string;
+  @IsNotEmpty()
+  @MaxLength(40)
+  variantId!: string;
 
   @ApiProperty({ example: 1, minimum: 1, maximum: 999 })
   @Type(() => Number)

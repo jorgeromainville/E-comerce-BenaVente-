@@ -15,6 +15,8 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { PaymentMethod } from '../../generated/prisma/client.js';
+import { CURRENCIES } from '../../common/utils/money.js';
+import type { Currency } from '../../common/utils/money.js';
 
 const POS_PAYMENT_METHODS = [
   PaymentMethod.CASH,
@@ -23,26 +25,29 @@ const POS_PAYMENT_METHODS = [
 ];
 
 export class SaleItemDto {
-  @ApiProperty({ example: 'clx123abc...' })
+  @ApiProperty({ example: 'clx123abc...', description: 'ID de la variante talla/color' })
   @IsString()
   @IsNotEmpty()
-  productId!: string;
+  @MaxLength(40)
+  variantId!: string;
 
   @ApiProperty({ example: 2, minimum: 1 })
   @Type(() => Number)
   @IsInt()
   @Min(1)
+  @Max(999)
   quantity!: number;
 
   @ApiPropertyOptional({
-    example: 1.5,
+    example: 5,
     minimum: 0,
-    description: 'Descuento en dólares aplicado a esta línea',
+    description: 'Descuento en la moneda de la venta aplicado a esta línea',
   })
   @IsOptional()
   @Type(() => Number)
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)
+  @Max(9_999_999.99)
   discount?: number;
 }
 
@@ -64,6 +69,7 @@ export class CreateSaleDto {
   @ApiPropertyOptional({ description: 'Cliente registrado (opcional)' })
   @IsOptional()
   @IsString()
+  @MaxLength(40)
   customerId?: string;
 
   @ApiPropertyOptional({ example: 'POS-01', default: 'POS-01', maxLength: 30 })
@@ -73,8 +79,17 @@ export class CreateSaleDto {
   terminalId?: string;
 
   @ApiPropertyOptional({
-    example: 20,
-    description: 'Efectivo recibido (obligatorio si el pago es en efectivo)',
+    enum: CURRENCIES,
+    default: 'PEN',
+    description: 'Moneda de cobro de la venta (precios base en PEN)',
+  })
+  @IsOptional()
+  @IsIn(CURRENCIES)
+  currency?: Currency;
+
+  @ApiPropertyOptional({
+    example: 100,
+    description: 'Efectivo recibido en la moneda de la venta (si es CASH)',
   })
   @IsOptional()
   @Type(() => Number)

@@ -8,8 +8,6 @@ import {
 } from '@nestjs/common';
 import {
   DeliveryType,
-  InventoryMovementType,
-  PaymentMethod,
   PaymentStatus,
   Prisma,
   Role,
@@ -17,24 +15,40 @@ import {
   SaleStatus,
 } from '../generated/prisma/client.js';
 import { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface.js';
+import {
+  SALE_DETAIL_INCLUDE,
+  SALE_LIST_INCLUDE,
+} from '../common/sale-include.js';
+import { round2 } from '../common/utils/money.js';
+import type { Currency } from '../common/utils/money.js';
+import {
+  calculateShippingCost,
+  priceOrderLine,
+  summarizeSaleLines,
+} from '../common/utils/order-pricing.js';
+import { cancelSaleInTx } from '../common/utils/sale-transitions.js';
 import { CartService } from '../cart/cart.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { CreateOrderDto, QueryOrdersDto } from './dto/order.dto.js';
+import { SettingsService } from '../settings/settings.service.js';
+import { formatAddress } from '../addresses/addresses.service.js';
+import {
+  CancelOrderDto,
+  CreateOrderDto,
+  QueryOrdersDto,
+} from './dto/order.dto.js';
 
-const ORDER_INCLUDE = {
-  items: {
-    include: {
-      product: { select: { id: true, sku: true, name: true, imageUrl: true } },
-    },
-  },
-  payments: true,
-  customer: { select: { id: true, fullName: true, email: true, phone: true } },
-} satisfies Prisma.SaleInclude;
+function buildOrderCode(): string {
+  const stamp = Date.now().toString(36).toUpperCase();
+  return `ORD-${stamp}-${randomInt(100, 1000)}`;
+}
 
 interface OrderLine {
   productId: string;
+  variantId: string;
+  productName: string;
   sku: string;
-  name: string;
+  size: string;
+  color: string;
   quantity: number;
   unitPrice: number;
   unitCost: number;
@@ -44,20 +58,12 @@ interface OrderLine {
   taxAmount: number;
 }
 
-function round2(value: number): number {
-  return Math.round((value + Number.EPSILON) * 100) / 100;
-}
-
-function buildOrderCode(): string {
-  const stamp = Date.now().toString(36).toUpperCase();
-  return `ORD-${stamp}-${randomInt(100, 1000)}`;
-}
-
 @Injectable()
 export class OrdersService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly cartService: CartService,
+    private readonly settingsService: SettingsService,
   ) {}
 
   async createFromCart(
@@ -65,15 +71,18 @@ export class OrdersService {
     user: AuthenticatedUser,
     sessionId?: string,
   ) {
-    const idempotencyKey = dto.idempotencyKey?.trim();
+    const idempotencyKey = dto.idempotencyKey?.trim() || null;
 
     if (idempotencyKey) {
       const existing = await this.prisma.sale.findUnique({
         where: { idempotencyKey },
-        include: ORDER_INCLUDE,
+        include: SALE_DETAIL_INCLUDE,
       });
 
       if (existing) {
+        if (existing.customerId !== user.id) {
+          throw new ConflictException('La clave de idempotencia ya fue utilizada');
+        }
         return existing;
       }
     }
@@ -84,59 +93,138 @@ export class OrdersService {
       throw new BadRequestException('El carrito está vacío');
     }
 
-    if (dto.deliveryType === DeliveryType.DELIVERY && !dto.deliveryAddress?.trim()) {
-      throw new BadRequestException('La dirección de entrega es obligatoria para envío a domicilio');
+    const settings = await this.settingsService.getSettings();
+    const saleCurrency: Currency = settings.currency;
+    const exchangeRate = settings.exchangeRate;
+
+    if (dto.deliveryType === DeliveryType.DELIVERY && !dto.addressId && !dto.deliveryAddress?.trim()) {
+      throw new BadRequestException(
+        'La dirección de entrega es obligatoria para envío a domicilio',
+      );
+    }
+
+    let deliveryAddress: string | null = null;
+    let deliveryReference: string | null = dto.deliveryReference?.trim() || null;
+    let contactPhone: string | undefined = dto.contactPhone?.trim() || undefined;
+
+    if (dto.deliveryType === DeliveryType.DELIVERY) {
+      if (dto.addressId) {
+        const address = await this.prisma.address.findFirst({
+          where: { id: dto.addressId, userId: user.id },
+        });
+
+        if (!address) {
+          throw new BadRequestException('La dirección seleccionada no existe');
+        }
+
+        deliveryAddress = formatAddress(address);
+        deliveryReference = deliveryReference ?? address.reference ?? null;
+        contactPhone = contactPhone ?? address.phone ?? undefined;
+      } else {
+        deliveryAddress = dto.deliveryAddress!.trim();
+      }
+    }
+
+    if (!contactPhone) {
+      const account = await this.prisma.user.findUnique({
+        where: { id: user.id },
+        select: { phone: true },
+      });
+      contactPhone = account?.phone ?? undefined;
     }
 
     try {
       return await this.prisma.$transaction(async (tx) => {
-        const lines: OrderLine[] = [];
-        let subtotal = 0;
-        let discountTotal = 0;
-        let taxTotal = 0;
+        const freshCart = await tx.cart.findUnique({
+          where: { id: cart.id },
+          include: {
+            items: {
+              include: {
+                variant: {
+                  include: {
+                    product: true,
+                  },
+                },
+              },
+            },
+          },
+        });
 
-        for (const item of cart.items) {
-          if (!item.product.isActive) {
-            throw new BadRequestException(`El producto ${item.product.name} ya no está disponible`);
-          }
-          if (item.quantity > item.product.stock) {
-            throw new BadRequestException(`Stock insuficiente para ${item.product.name}`);
-          }
-
-          const unitPrice = Number(item.product.price);
-          const gross = round2(unitPrice * item.quantity);
-          const lineTotal = gross;
-          const taxRate = 0;
-          const taxAmount = 0;
-
-          lines.push({
-            productId: item.product.id,
-            sku: item.product.sku,
-            name: item.product.name,
-            quantity: item.quantity,
-            unitPrice,
-            unitCost: 0,
-            taxRate,
-            discount: 0,
-            lineTotal,
-            taxAmount,
-          });
-
-          subtotal = round2(subtotal + lineTotal);
-          taxTotal = round2(taxTotal + taxAmount);
+        if (!freshCart || freshCart.items.length === 0) {
+          throw new BadRequestException('El carrito está vacío');
         }
 
-        const shippingCost = dto.deliveryType === DeliveryType.DELIVERY ? 5.0 : 0;
-        const total = round2(subtotal + taxTotal + shippingCost - discountTotal);
+        const lines: OrderLine[] = [];
 
-        const code = buildOrderCode();
+        for (const item of freshCart.items) {
+          const { variant } = item;
+          const product = variant.product;
 
-        const order = await tx.sale.create({
+          if (!product.isActive || !variant.isActive) {
+            throw new BadRequestException(
+              `${product.name} (${variant.color}, ${variant.size}) ya no está disponible`,
+            );
+          }
+
+          const available = Math.max(variant.stock - variant.reservedStock, 0);
+          if (item.quantity > available) {
+            throw new BadRequestException(
+              available > 0
+                ? `Stock insuficiente para ${product.name} (${variant.color}, ${variant.size}): quedan ${available}`
+                : `${product.name} (${variant.color}, ${variant.size}) está agotado`,
+            );
+          }
+
+          const taxRate = Number(product.taxRate);
+          const priced = priceOrderLine(
+            {
+              unitPricePen: Number(product.price),
+              quantity: item.quantity,
+              taxRate,
+            },
+            saleCurrency,
+            exchangeRate,
+          );
+
+          lines.push({
+            productId: product.id,
+            variantId: variant.id,
+            productName: product.name,
+            sku: variant.sku,
+            size: variant.size,
+            color: variant.color,
+            quantity: item.quantity,
+            unitPrice: priced.unitPrice,
+            unitCost: Number(product.cost),
+            taxRate,
+            discount: priced.discount,
+            lineTotal: priced.lineTotal,
+            taxAmount: priced.taxAmount,
+          });
+        }
+
+        const totals = summarizeSaleLines(lines);
+        const { subtotal, taxTotal, discountTotal } = totals;
+
+        const shippingCost = calculateShippingCost({
+          deliveryType: dto.deliveryType,
+          subtotal: totals.total,
+          currency: saleCurrency,
+          exchangeRate,
+          shippingCostPen: settings.shippingCost,
+          freeShippingThresholdPen: settings.freeShippingThreshold,
+        });
+
+        const total = round2(totals.total + shippingCost);
+
+        const sale = await tx.sale.create({
           data: {
-            code,
+            code: buildOrderCode(),
             channel: SaleChannel.ONLINE,
             status: SaleStatus.PENDING_PAYMENT,
             customerId: user.id,
+            currency: saleCurrency,
+            exchangeRate,
             subtotal,
             taxTotal,
             discountTotal,
@@ -144,48 +232,54 @@ export class OrdersService {
             total,
             paymentMethod: dto.paymentMethod,
             deliveryType: dto.deliveryType,
-            deliveryAddress: dto.deliveryAddress?.trim() ?? null,
-            contactPhone: dto.contactPhone?.trim() ?? null,
-            notes: dto.notes?.trim() ?? null,
-            idempotencyKey: idempotencyKey ?? null,
-          },
-        });
-
-        for (const line of lines) {
-          await tx.saleItem.create({
-            data: {
-              saleId: order.id,
-              productId: line.productId,
-              productName: line.name,
-              sku: line.sku,
-              quantity: line.quantity,
-              unitPrice: line.unitPrice,
-              unitCost: line.unitCost,
-              taxRate: line.taxRate,
-              discount: line.discount,
-              lineTotal: line.lineTotal,
+            deliveryAddress,
+            deliveryReference,
+            contactPhone: contactPhone ?? null,
+            notes: dto.notes?.trim() || null,
+            idempotencyKey,
+            items: {
+              create: lines.map((line) => ({
+                productId: line.productId,
+                variantId: line.variantId,
+                productName: line.productName,
+                sku: line.sku,
+                size: line.size,
+                color: line.color,
+                quantity: line.quantity,
+                unitPrice: line.unitPrice,
+                unitCost: line.unitCost,
+                taxRate: line.taxRate,
+                discount: line.discount,
+                lineTotal: line.lineTotal,
+              })),
             },
-          });
-        }
-
-        await tx.payment.create({
-          data: {
-            saleId: order.id,
-            method: dto.paymentMethod,
-            status: PaymentStatus.PENDING,
-            amount: total,
+            payments: {
+              create: {
+                method: dto.paymentMethod,
+                status: PaymentStatus.PENDING,
+                amount: total,
+                currency: saleCurrency,
+                originalAmount: total,
+                originalCurrency: saleCurrency,
+                exchangeRate,
+              },
+            },
+            statusEvents: {
+              create: {
+                fromStatus: null,
+                toStatus: SaleStatus.PENDING_PAYMENT,
+                userId: user.id,
+                note: 'Pedido creado, pendiente de pago',
+              },
+            },
           },
         });
 
-        await tx.cartItem.deleteMany({ where: { cartId: cart.id } });
-
-        if (sessionId) {
-          await tx.cart.deleteMany({ where: { sessionId } });
-        }
+        await tx.cartItem.deleteMany({ where: { cartId: freshCart.id } });
 
         return tx.sale.findUniqueOrThrow({
-          where: { id: order.id },
-          include: ORDER_INCLUDE,
+          where: { id: sale.id },
+          include: SALE_DETAIL_INCLUDE,
         });
       });
     } catch (error) {
@@ -196,7 +290,7 @@ export class OrdersService {
       ) {
         const existing = await this.prisma.sale.findUnique({
           where: { idempotencyKey },
-          include: ORDER_INCLUDE,
+          include: SALE_DETAIL_INCLUDE,
         });
         if (existing) return existing;
       }
@@ -205,16 +299,43 @@ export class OrdersService {
   }
 
   async findAll(query: QueryOrdersDto, user: AuthenticatedUser) {
+    return this.findAllWithCustomerFilter(query, user.role === Role.CUSTOMER ? user.id : undefined);
+  }
+
+  async findMine(query: QueryOrdersDto, user: AuthenticatedUser) {
+    return this.findAllWithCustomerFilter(query, user.id);
+  }
+
+  private async findAllWithCustomerFilter(
+    query: QueryOrdersDto,
+    customerId?: string,
+  ) {
     const where: Prisma.SaleWhereInput = {
       channel: SaleChannel.ONLINE,
-      customerId: user.role === Role.CUSTOMER ? user.id : undefined,
+      ...(customerId ? { customerId } : {}),
     };
 
     if (query.status) {
-      where.status = query.status as SaleStatus;
+      where.status = query.status;
     }
     if (query.deliveryType) {
-      where.deliveryType = query.deliveryType as DeliveryType;
+      where.deliveryType = query.deliveryType;
+    }
+    if (query.search?.trim()) {
+      const search = query.search.trim();
+      where.OR = [
+        { code: { contains: search, mode: 'insensitive' } },
+        {
+          customer: {
+            is: { fullName: { contains: search, mode: 'insensitive' } },
+          },
+        },
+        {
+          customer: {
+            is: { email: { contains: search, mode: 'insensitive' } },
+          },
+        },
+      ];
     }
     if (query.from || query.to) {
       where.createdAt = {
@@ -226,7 +347,7 @@ export class OrdersService {
     const [items, total] = await this.prisma.$transaction([
       this.prisma.sale.findMany({
         where,
-        include: ORDER_INCLUDE,
+        include: SALE_LIST_INCLUDE,
         orderBy: { createdAt: 'desc' },
         skip: query.skip,
         take: query.limit,
@@ -236,14 +357,19 @@ export class OrdersService {
 
     return {
       items,
-      meta: { total, page: query.page, limit: query.limit, totalPages: Math.ceil(total / query.limit) },
+      meta: {
+        total,
+        page: query.page,
+        limit: query.limit,
+        totalPages: Math.ceil(total / query.limit),
+      },
     };
   }
 
   async findOne(id: string, user: AuthenticatedUser) {
     const order = await this.prisma.sale.findUnique({
       where: { id },
-      include: ORDER_INCLUDE,
+      include: SALE_DETAIL_INCLUDE,
     });
 
     if (!order || order.channel !== SaleChannel.ONLINE) {
@@ -257,52 +383,28 @@ export class OrdersService {
     return order;
   }
 
-  async cancel(id: string, user: AuthenticatedUser, reason?: string) {
-    const order = await this.findOne(id, user);
-
-    const cancellableStatuses: SaleStatus[] = [SaleStatus.PENDING_PAYMENT, SaleStatus.PAID];
-
-    if (!cancellableStatuses.includes(order.status)) {
-      throw new BadRequestException('El pedido no puede cancelarse en su estado actual');
-    }
+  async cancel(
+    id: string,
+    user: AuthenticatedUser,
+    dto: CancelOrderDto = {},
+  ) {
+    await this.findOne(id, user);
 
     return this.prisma.$transaction(async (tx) => {
-      const updated = await tx.sale.update({
+      await cancelSaleInTx(
+        tx,
+        id,
+        { id: user.id, role: user.role },
+        dto.reason,
+        user.role === Role.CUSTOMER
+          ? 'Cancelado por el cliente'
+          : 'Cancelado por la tienda',
+      );
+
+      return tx.sale.findUniqueOrThrow({
         where: { id },
-        data: {
-          status: SaleStatus.CANCELLED,
-          cancelledAt: new Date(),
-          cancelReason: reason ?? 'Cancelado por el cliente',
-        },
+        include: SALE_DETAIL_INCLUDE,
       });
-
-      if (order.status === SaleStatus.PAID) {
-        await tx.payment.updateMany({
-          where: { saleId: id, status: PaymentStatus.APPROVED },
-          data: { status: PaymentStatus.REFUNDED },
-        });
-      }
-
-      for (const item of order.items) {
-        if (item.productId) {
-          await tx.inventoryMovement.create({
-            data: {
-              productId: item.productId,
-              saleId: id,
-              userId: user.id,
-              type: InventoryMovementType.RETURN,
-              quantity: item.quantity,
-              stockBefore: 0,
-              stockAfter: 0,
-              unitCost: item.unitCost,
-              reference: order.code,
-              note: `Devolución por cancelación: ${reason ?? 'Cliente'}`,
-            },
-          });
-        }
-      }
-
-      return tx.sale.findUniqueOrThrow({ where: { id }, include: ORDER_INCLUDE });
     });
   }
 }

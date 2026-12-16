@@ -1,9 +1,7 @@
 import {
-  Body,
   Controller,
   Get,
   Param,
-  Post,
   Query,
   UseGuards,
 } from '@nestjs/common';
@@ -14,23 +12,17 @@ import { Roles } from '../auth/decorators/roles.decorator.js';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../auth/guards/roles.guard.js';
 import type { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface.js';
-import { PaymentWebhookDto, QueryPaymentsDto } from './dto/payment.dto.js';
+import { QueryPaymentsDto } from './dto/payment.dto.js';
 import { PaymentsService } from './payments.service.js';
 
 @ApiTags('Payments')
-@ApiBearerAuth()
-@UseGuards(JwtAuthGuard, RolesGuard)
 @Controller('payments')
 export class PaymentsController {
   constructor(private readonly paymentsService: PaymentsService) {}
 
-  @Post('webhook')
-  @ApiOperation({ summary: 'Webhook de proveedor de pagos (público, sin auth)' })
-  async webhook(@Body() dto: PaymentWebhookDto) {
-    return this.paymentsService.handleWebhook(dto);
-  }
-
   @Get()
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(Role.ADMIN)
   @ApiOperation({ summary: 'Listar pagos (admin)' })
   findAll(@Query() query: QueryPaymentsDto) {
@@ -38,12 +30,14 @@ export class PaymentsController {
   }
 
   @Get('sale/:saleId')
-  @Roles(Role.ADMIN, Role.CUSTOMER)
-  @ApiOperation({ summary: 'Pagos de una venta/pedido' })
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.ADMIN, Role.CASHIER, Role.WAREHOUSE, Role.CUSTOMER)
+  @ApiOperation({ summary: 'Pagos de una venta/pedido (dueño o staff)' })
   findBySale(
     @Param('saleId') saleId: string,
     @CurrentUser() user: AuthenticatedUser,
   ) {
-    return this.paymentsService.findBySale(saleId);
+    return this.paymentsService.findBySale(saleId, user);
   }
 }

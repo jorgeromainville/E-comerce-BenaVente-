@@ -18,28 +18,29 @@ import {
   SaleStatus,
 } from '../generated/prisma/client.js';
 import { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface.js';
+import { SALE_DETAIL_INCLUDE } from '../common/sale-include.js';
+import { round2 } from '../common/utils/money.js';
+import type { Currency } from '../common/utils/money.js';
+import {
+  priceOrderLine,
+  summarizeSaleLines,
+} from '../common/utils/order-pricing.js';
+import {
+  deductVariantStock,
+  syncProductStock,
+} from '../common/utils/stock.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { SettingsService } from '../settings/settings.service.js';
 import { CreateSaleDto } from './dto/create-sale.dto.js';
 import { QuerySalesDto } from './dto/query-sales.dto.js';
 
-const SALE_INCLUDE = {
-  items: true,
-  payments: true,
-  customer: {
-    select: { id: true, fullName: true, email: true },
-  },
-  cashier: {
-    select: { id: true, fullName: true, email: true },
-  },
-  cashSession: {
-    select: { id: true, terminalId: true, status: true },
-  },
-} satisfies Prisma.SaleInclude;
-
 interface SaleLine {
   productId: string;
+  variantId: string;
+  productName: string;
   sku: string;
-  name: string;
+  size: string;
+  color: string;
   quantity: number;
   unitPrice: number;
   unitCost: number;
@@ -49,10 +50,6 @@ interface SaleLine {
   taxAmount: number;
 }
 
-function round2(value: number): number {
-  return Math.round((value + Number.EPSILON) * 100) / 100;
-}
-
 function buildSaleCode(): string {
   const stamp = Date.now().toString(36).toUpperCase();
   return `POS-${stamp}-${randomInt(100, 1000)}`;
@@ -60,15 +57,18 @@ function buildSaleCode(): string {
 
 @Injectable()
 export class SalesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly settingsService: SettingsService,
+  ) {}
 
   async createPos(dto: CreateSaleDto, user: AuthenticatedUser) {
-    const idempotencyKey = dto.idempotencyKey?.trim();
+    const idempotencyKey = dto.idempotencyKey?.trim() || null;
 
     if (idempotencyKey) {
       const existing = await this.prisma.sale.findUnique({
         where: { idempotencyKey },
-        include: SALE_INCLUDE,
+        include: SALE_DETAIL_INCLUDE,
       });
 
       if (existing) {
@@ -113,77 +113,88 @@ export class SalesService {
           }
         }
 
-        const seenProducts = new Set<string>();
+        const settings = await this.settingsService.getSettings(tx);
+        const saleCurrency: Currency = dto.currency ?? settings.currency;
+        const exchangeRate = settings.exchangeRate;
+
+        const seenVariants = new Set<string>();
         const lines: SaleLine[] = [];
 
         for (const item of dto.items) {
-          if (seenProducts.has(item.productId)) {
+          if (seenVariants.has(item.variantId)) {
             throw new BadRequestException(
-              'No se puede repetir el mismo producto en una venta',
+              'No se puede repetir la misma variante en una venta',
             );
           }
-          seenProducts.add(item.productId);
+          seenVariants.add(item.variantId);
 
-          const product = await tx.product.findFirst({
-            where: { id: item.productId, isActive: true },
-            select: {
-              id: true,
-              sku: true,
-              name: true,
-              price: true,
-              cost: true,
-              taxRate: true,
+          const variant = await tx.productVariant.findFirst({
+            where: {
+              id: item.variantId,
+              isActive: true,
+              product: { isActive: true },
             },
+            include: { product: true },
           });
 
-          if (!product) {
+          if (!variant) {
             throw new BadRequestException(
-              `El producto ${item.productId} no existe o está inactivo`,
+              `La variante ${item.variantId} no existe o no está disponible`,
             );
           }
 
-          const unitPrice = Number(product.price);
-          const discount = round2(item.discount ?? 0);
-          const gross = round2(unitPrice * item.quantity);
+          const product = variant.product;
+          const available = Math.max(
+            variant.stock - variant.reservedStock,
+            0,
+          );
 
-          if (discount > gross) {
+          if (item.quantity > available) {
+            throw new BadRequestException(
+              `Stock insuficiente para ${product.name} (${variant.color}, ${variant.size}): disponibles ${available}`,
+            );
+          }
+
+          const taxRate = Number(product.taxRate);
+          const priced = priceOrderLine(
+            {
+              unitPricePen: Number(product.price),
+              quantity: item.quantity,
+              taxRate,
+              discount: item.discount ?? 0,
+            },
+            saleCurrency,
+            exchangeRate,
+          );
+          const gross = round2(priced.unitPrice * item.quantity);
+
+          if (priced.discount > gross) {
             throw new BadRequestException(
               `El descuento supera el importe de ${product.name}`,
             );
           }
 
-          const lineTotal = round2(gross - discount);
-          const taxRate = Number(product.taxRate);
-          const taxAmount = round2(
-            lineTotal - lineTotal / (1 + taxRate / 100),
-          );
-
           lines.push({
             productId: product.id,
-            sku: product.sku,
-            name: product.name,
+            variantId: variant.id,
+            productName: product.name,
+            sku: variant.sku,
+            size: variant.size,
+            color: variant.color,
             quantity: item.quantity,
-            unitPrice,
+            unitPrice: priced.unitPrice,
             unitCost: Number(product.cost),
             taxRate,
-            discount,
-            lineTotal,
-            taxAmount,
+            discount: priced.discount,
+            lineTotal: priced.lineTotal,
+            taxAmount: priced.taxAmount,
           });
         }
 
-        const subtotal = round2(
-          lines.reduce((total, line) => total + line.lineTotal, 0),
-        );
-        const discountTotal = round2(
-          lines.reduce((total, line) => total + line.discount, 0),
-        );
-        const taxTotal = round2(
-          lines.reduce((total, line) => total + line.taxAmount, 0),
-        );
-        const total = subtotal;
+        const { subtotal, discountTotal, taxTotal, total } =
+          summarizeSaleLines(lines);
 
-        const amountReceived = round2(dto.amountReceived ?? total);
+        let amountReceived = round2(dto.amountReceived ?? total);
         let changeGiven: number | null = null;
 
         if (dto.paymentMethod === PaymentMethod.CASH) {
@@ -198,6 +209,8 @@ export class SalesService {
             );
           }
           changeGiven = round2(amountReceived - total);
+        } else {
+          amountReceived = total;
         }
 
         const code = buildSaleCode();
@@ -210,6 +223,8 @@ export class SalesService {
             customerId: dto.customerId ?? null,
             cashierId: user.id,
             cashSessionId: cashSession.id,
+            currency: saleCurrency,
+            exchangeRate,
             subtotal,
             taxTotal,
             discountTotal,
@@ -219,36 +234,45 @@ export class SalesService {
             amountReceived,
             changeGiven,
             deliveryType: DeliveryType.PICKUP,
-            notes: dto.notes?.trim(),
-            idempotencyKey: idempotencyKey ?? null,
+            notes: dto.notes?.trim() || null,
+            idempotencyKey,
+            statusEvents: {
+              create: {
+                fromStatus: null,
+                toStatus: SaleStatus.COMPLETED,
+                userId: user.id,
+                note: 'Venta POS',
+              },
+            },
           },
         });
 
-        for (const line of lines) {
-          const rows = await tx.$queryRaw<Array<{ stock: number }>>`
-            UPDATE "products"
-            SET "stock" = "stock" - ${line.quantity}
-            WHERE "id" = ${line.productId}
-              AND "is_active" = true
-              AND "stock" >= ${line.quantity}
-            RETURNING "stock"
-          `;
+        const productIds = new Set<string>();
 
-          if (rows.length === 0) {
+        for (const line of lines) {
+          const change = await deductVariantStock(
+            tx,
+            line.variantId,
+            line.quantity,
+          );
+
+          if (!change) {
             throw new BadRequestException(
-              `Stock insuficiente para ${line.name}`,
+              `Stock insuficiente para ${line.productName}`,
             );
           }
 
-          const stockAfter = rows[0].stock;
-          const stockBefore = stockAfter + line.quantity;
+          productIds.add(line.productId);
 
           await tx.saleItem.create({
             data: {
               saleId: sale.id,
               productId: line.productId,
-              productName: line.name,
+              variantId: line.variantId,
+              productName: line.productName,
               sku: line.sku,
+              size: line.size,
+              color: line.color,
               quantity: line.quantity,
               unitPrice: line.unitPrice,
               unitCost: line.unitCost,
@@ -261,17 +285,22 @@ export class SalesService {
           await tx.inventoryMovement.create({
             data: {
               productId: line.productId,
+              variantId: line.variantId,
               userId: user.id,
               saleId: sale.id,
               type: InventoryMovementType.SALE,
               quantity: -line.quantity,
-              stockBefore,
-              stockAfter,
+              stockBefore: change.stockBefore,
+              stockAfter: change.stockAfter,
               unitCost: line.unitCost,
               reference: code,
               note: 'Venta POS',
             },
           });
+        }
+
+        for (const productId of productIds) {
+          await syncProductStock(tx, productId);
         }
 
         await tx.payment.create({
@@ -280,6 +309,11 @@ export class SalesService {
             method: dto.paymentMethod,
             status: PaymentStatus.APPROVED,
             amount: total,
+            currency: saleCurrency,
+            originalAmount: total,
+            originalCurrency: saleCurrency,
+            exchangeRate,
+            provider: 'POS',
             paidAt: new Date(),
           },
         });
@@ -292,14 +326,14 @@ export class SalesService {
               saleId: sale.id,
               type: CashMovementType.SALE,
               amount: total,
-              description: `Venta ${code}`,
+              description: `Venta ${code} (${saleCurrency})`,
             },
           });
         }
 
         return tx.sale.findUniqueOrThrow({
           where: { id: sale.id },
-          include: SALE_INCLUDE,
+          include: SALE_DETAIL_INCLUDE,
         });
       });
     } catch (error) {
@@ -310,7 +344,7 @@ export class SalesService {
       ) {
         const existing = await this.prisma.sale.findUnique({
           where: { idempotencyKey },
-          include: SALE_INCLUDE,
+          include: SALE_DETAIL_INCLUDE,
         });
 
         if (existing) {
@@ -335,6 +369,12 @@ export class SalesService {
     if (query.status) {
       where.status = query.status;
     }
+    if (query.currency) {
+      where.currency = query.currency;
+    }
+    if (query.search?.trim()) {
+      where.code = { contains: query.search.trim(), mode: 'insensitive' };
+    }
     if (query.from || query.to) {
       where.createdAt = {
         ...(query.from ? { gte: new Date(query.from) } : {}),
@@ -345,7 +385,7 @@ export class SalesService {
     const [items, total] = await this.prisma.$transaction([
       this.prisma.sale.findMany({
         where,
-        include: SALE_INCLUDE,
+        include: SALE_DETAIL_INCLUDE,
         orderBy: { createdAt: 'desc' },
         skip: query.skip,
         take: query.limit,
@@ -367,7 +407,7 @@ export class SalesService {
   async findOne(id: string, user: AuthenticatedUser) {
     const sale = await this.prisma.sale.findUnique({
       where: { id },
-      include: SALE_INCLUDE,
+      include: SALE_DETAIL_INCLUDE,
     });
 
     if (!sale) {

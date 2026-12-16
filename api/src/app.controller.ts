@@ -5,11 +5,11 @@ import { ApiOperation, ApiTags } from '@nestjs/swagger';
 @Controller()
 export class AppController {
   @Get('health')
-  @ApiOperation({ summary: 'Healthcheck para Render / balanceadores' })
+  @ApiOperation({ summary: 'Healthcheck para Vercel y monitoreo' })
   health() {
     return {
       status: 'ok',
-      service: 'pos-ecommerce-api',
+      service: 'benavente-api',
       uptime: Math.round(process.uptime()),
       timestamp: new Date().toISOString(),
     };

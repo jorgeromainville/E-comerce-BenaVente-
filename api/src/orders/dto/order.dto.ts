@@ -1,60 +1,66 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
 import {
-  IsArray,
+  IsDateString,
   IsEnum,
-  IsInt,
+  IsIn,
   IsNotEmpty,
   IsOptional,
   IsString,
-  Max,
   MaxLength,
-  Min,
-  ValidateNested,
-  IsDateString,
 } from 'class-validator';
-import { DeliveryType, PaymentMethod, SaleStatus } from '../../generated/prisma/client.js';
+import {
+  DeliveryType,
+  PaymentMethod,
+  SaleStatus,
+} from '../../generated/prisma/client.js';
 import { PaginationQueryDto } from '../../common/dto/pagination-query.dto.js';
 
-export class OrderItemDto {
-  @ApiProperty({ example: 'clx123abc...' })
-  @IsString()
-  @IsNotEmpty()
-  @MaxLength(30)
-  productId!: string;
-
-  @ApiProperty({ example: 2, minimum: 1 })
-  @Type(() => Number)
-  @IsInt()
-  @Min(1)
-  quantity!: number;
-}
+const ONLINE_PAYMENT_METHODS = [
+  PaymentMethod.CARD,
+  PaymentMethod.TRANSFER,
+  PaymentMethod.ONLINE,
+];
 
 export class CreateOrderDto {
-  @ApiProperty({ type: [OrderItemDto] })
-  @IsArray()
-  @ValidateNested({ each: true })
-  @Type(() => OrderItemDto)
-  items!: OrderItemDto[];
-
-  @ApiProperty({ enum: PaymentMethod, description: 'Método de pago online' })
-  @IsEnum([PaymentMethod.CARD, PaymentMethod.TRANSFER, PaymentMethod.ONLINE])
+  @ApiProperty({
+    enum: ONLINE_PAYMENT_METHODS,
+    description: 'Método de pago online (MockPay sandbox)',
+  })
+  @IsIn(ONLINE_PAYMENT_METHODS)
   paymentMethod!: PaymentMethod;
 
   @ApiProperty({ enum: DeliveryType })
   @IsEnum(DeliveryType)
   deliveryType!: DeliveryType;
 
-  @ApiPropertyOptional({ maxLength: 300, description: 'Dirección de entrega (requerida si DELIVERY)' })
+  @ApiPropertyOptional({
+    maxLength: 40,
+    description: 'Dirección guardada del cliente (si DELIVERY)',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  addressId?: string;
+
+  @ApiPropertyOptional({
+    maxLength: 300,
+    description: 'Dirección de entrega escrita (alternativa a addressId)',
+  })
   @IsOptional()
   @IsString()
   @MaxLength(300)
   deliveryAddress?: string;
 
-  @ApiPropertyOptional({ maxLength: 80, description: 'Teléfono de contacto' })
+  @ApiPropertyOptional({ maxLength: 200, description: 'Referencia de entrega' })
   @IsOptional()
   @IsString()
-  @MaxLength(80)
+  @MaxLength(200)
+  deliveryReference?: string;
+
+  @ApiPropertyOptional({ maxLength: 30, description: 'Teléfono de contacto' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(30)
   contactPhone?: string;
 
   @ApiPropertyOptional({ maxLength: 300, description: 'Notas del pedido' })
@@ -70,6 +76,14 @@ export class CreateOrderDto {
   idempotencyKey?: string;
 }
 
+export class CancelOrderDto {
+  @ApiPropertyOptional({ maxLength: 300, description: 'Motivo de cancelación' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(300)
+  reason?: string;
+}
+
 export class QueryOrdersDto extends PaginationQueryDto {
   @ApiPropertyOptional({ enum: SaleStatus })
   @IsOptional()
@@ -80,6 +94,13 @@ export class QueryOrdersDto extends PaginationQueryDto {
   @IsOptional()
   @IsEnum(DeliveryType)
   deliveryType?: DeliveryType;
+
+  @ApiPropertyOptional({ description: 'Busca por código de pedido, cliente o email' })
+  @IsOptional()
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(120)
+  search?: string;
 
   @ApiPropertyOptional({ example: '2026-12-08T00:00:00.000Z' })
   @IsOptional()

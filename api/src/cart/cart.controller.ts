@@ -11,30 +11,31 @@ import {
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
-import { RolesGuard } from '../auth/guards/roles.guard.js';
+import { OptionalJwtAuthGuard } from '../auth/guards/optional-jwt-auth.guard.js';
 import { CurrentUser } from '../auth/decorators/current-user.decorator.js';
 import type { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface.js';
-import { AddToCartDto, QueryCartDto, UpdateCartItemDto } from './dto/cart.dto.js';
+import { AddToCartDto, UpdateCartItemDto } from './dto/cart.dto.js';
 import { CartService } from './cart.service.js';
 
 @ApiTags('Cart')
-@ApiBearerAuth()
-@UseGuards(JwtAuthGuard, RolesGuard)
+@UseGuards(OptionalJwtAuthGuard)
 @Controller('cart')
 export class CartController {
   constructor(private readonly cartService: CartService) {}
 
   @Get()
+  @ApiBearerAuth()
   @ApiOperation({ summary: 'Ver carrito (usuario autenticado o sesión anónima)' })
   getCart(
     @CurrentUser() user: AuthenticatedUser | null,
-    @Query() query: QueryCartDto,
+    @Query('sessionId') sessionId?: string,
   ) {
-    return this.cartService.getCart(user, query.sessionId);
+    return this.cartService.getCart(user, sessionId);
   }
 
   @Post('items')
-  @ApiOperation({ summary: 'Agregar producto al carrito' })
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Agregar una variante al carrito' })
   addItem(
     @CurrentUser() user: AuthenticatedUser | null,
     @Body() dto: AddToCartDto,
@@ -43,28 +44,31 @@ export class CartController {
     return this.cartService.addItem(user, dto, sessionId);
   }
 
-  @Patch('items/:productId')
-  @ApiOperation({ summary: 'Actualizar cantidad de un item' })
+  @Patch('items/:variantId')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Actualizar cantidad de una variante del carrito' })
   updateItem(
     @CurrentUser() user: AuthenticatedUser | null,
-    @Param('productId') productId: string,
+    @Param('variantId') variantId: string,
     @Body() dto: UpdateCartItemDto,
     @Query('sessionId') sessionId?: string,
   ) {
-    return this.cartService.updateItem(user, productId, dto, sessionId);
+    return this.cartService.updateItem(user, variantId, dto, sessionId);
   }
 
-  @Delete('items/:productId')
-  @ApiOperation({ summary: 'Quitar producto del carrito' })
+  @Delete('items/:variantId')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Quitar una variante del carrito' })
   removeItem(
     @CurrentUser() user: AuthenticatedUser | null,
-    @Param('productId') productId: string,
+    @Param('variantId') variantId: string,
     @Query('sessionId') sessionId?: string,
   ) {
-    return this.cartService.removeItem(user, productId, sessionId);
+    return this.cartService.removeItem(user, variantId, sessionId);
   }
 
   @Delete()
+  @ApiBearerAuth()
   @ApiOperation({ summary: 'Vaciar carrito' })
   clearCart(
     @CurrentUser() user: AuthenticatedUser | null,
@@ -74,6 +78,8 @@ export class CartController {
   }
 
   @Post('merge')
+  @UseGuards(JwtAuthGuard)
+  @ApiBearerAuth()
   @ApiOperation({ summary: 'Fusionar carrito anónimo al iniciar sesión' })
   mergeCarts(
     @CurrentUser() user: AuthenticatedUser,

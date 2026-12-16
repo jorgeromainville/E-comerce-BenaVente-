@@ -15,7 +15,11 @@ import { Roles } from '../auth/decorators/roles.decorator.js';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard.js';
 import { RolesGuard } from '../auth/guards/roles.guard.js';
 import type { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface.js';
-import { CreateOrderDto, QueryOrdersDto } from './dto/order.dto.js';
+import {
+  CancelOrderDto,
+  CreateOrderDto,
+  QueryOrdersDto,
+} from './dto/order.dto.js';
 import { OrdersService } from './orders.service.js';
 
 @ApiTags('Orders (E-commerce)')
@@ -37,8 +41,10 @@ export class OrdersController {
   }
 
   @Get()
-  @Roles(Role.ADMIN, Role.CUSTOMER)
-  @ApiOperation({ summary: 'Listar pedidos (admin ve todos, cliente ve los suyos)' })
+  @Roles(Role.ADMIN, Role.CASHIER, Role.WAREHOUSE, Role.CUSTOMER)
+  @ApiOperation({
+    summary: 'Listar pedidos online (staff ve todos, cliente ve los suyos)',
+  })
   findAll(
     @Query() query: QueryOrdersDto,
     @CurrentUser() user: AuthenticatedUser,
@@ -46,9 +52,18 @@ export class OrdersController {
     return this.ordersService.findAll(query, user);
   }
 
+  @Get('my')
+  @ApiOperation({ summary: 'Mis pedidos (usuario autenticado)' })
+  findMine(
+    @Query() query: QueryOrdersDto,
+    @CurrentUser() user: AuthenticatedUser,
+  ) {
+    return this.ordersService.findMine(query, user);
+  }
+
   @Get(':id')
-  @Roles(Role.ADMIN, Role.CUSTOMER)
-  @ApiOperation({ summary: 'Detalle de un pedido' })
+  @Roles(Role.ADMIN, Role.CASHIER, Role.WAREHOUSE, Role.CUSTOMER)
+  @ApiOperation({ summary: 'Detalle de un pedido con línea de tiempo' })
   findOne(
     @Param('id') id: string,
     @CurrentUser() user: AuthenticatedUser,
@@ -57,13 +72,15 @@ export class OrdersController {
   }
 
   @Patch(':id/cancel')
-  @Roles(Role.CUSTOMER)
-  @ApiOperation({ summary: 'Cancelar pedido propio (si está pendiente o pagado)' })
+  @Roles(Role.ADMIN, Role.CASHIER, Role.WAREHOUSE, Role.CUSTOMER)
+  @ApiOperation({
+    summary: 'Cancelar pedido (cliente: pendiente o pagado; staff según política)',
+  })
   cancel(
     @Param('id') id: string,
     @CurrentUser() user: AuthenticatedUser,
-    @Body('reason') reason?: string,
+    @Body() dto: CancelOrderDto,
   ) {
-    return this.ordersService.cancel(id, user, reason);
+    return this.ordersService.cancel(id, user, dto);
   }
 }

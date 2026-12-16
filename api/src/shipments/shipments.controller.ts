@@ -25,15 +25,15 @@ export class ShipmentsController {
   constructor(private readonly shipmentsService: ShipmentsService) {}
 
   @Get()
-  @Roles(Role.ADMIN)
-  @ApiOperation({ summary: 'Listar envíos (solo admin)' })
+  @Roles(Role.ADMIN, Role.CASHIER, Role.WAREHOUSE)
+  @ApiOperation({ summary: 'Listar pedidos online para despacho' })
   findAll(@Query() query: QueryShipmentsDto) {
     return this.shipmentsService.findAll(query);
   }
 
   @Get('order/:orderId')
-  @Roles(Role.ADMIN, Role.CUSTOMER)
-  @ApiOperation({ summary: 'Ver envío de un pedido' })
+  @Roles(Role.ADMIN, Role.CASHIER, Role.WAREHOUSE, Role.CUSTOMER)
+  @ApiOperation({ summary: 'Ver pedido/envío con su línea de tiempo' })
   findByOrder(
     @Param('orderId') orderId: string,
     @CurrentUser() user: AuthenticatedUser,
@@ -42,8 +42,10 @@ export class ShipmentsController {
   }
 
   @Patch('order/:orderId')
-  @Roles(Role.ADMIN)
-  @ApiOperation({ summary: 'Actualizar estado de envío (admin)' })
+  @Roles(Role.ADMIN, Role.CASHIER, Role.WAREHOUSE)
+  @ApiOperation({
+    summary: 'Avanzar o cancelar el estado de un pedido (registra evento)',
+  })
   updateStatus(
     @Param('orderId') orderId: string,
     @Body() dto: UpdateDeliveryDto,

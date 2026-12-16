@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import bcrypt from 'bcryptjs';
 import { PrismaPg } from '@prisma/adapter-pg';
 import {
   CashSessionStatus,
@@ -6,7 +7,6 @@ import {
   PrismaClient,
   Role,
 } from '../src/generated/prisma/client.js';
-import bcrypt from 'bcryptjs';
 
 const adapter = new PrismaPg({
   connectionString: process.env.DATABASE_URL ?? '',
@@ -21,209 +21,352 @@ interface SeedUser {
   phone: string;
 }
 
-interface SeedCategory {
-  name: string;
-  slug: string;
-  description: string;
+interface SeedVariant {
+  size: string;
+  color: string;
+  colorHex: string;
+  sku: string;
+  stock: number;
+  minStock: number;
 }
 
 interface SeedProduct {
   sku: string;
-  barcode: string;
   name: string;
   slug: string;
   description: string;
   price: number;
+  compareAtPrice?: number;
   cost: number;
-  taxRate: number;
-  stock: number;
-  minStock: number;
-  unit: string;
   categorySlug: string;
+  featured?: boolean;
+  image: string;
+  variants: SeedVariant[];
+}
+
+function variants(
+  baseSku: string,
+  sizes: string[],
+  colors: Array<{ name: string; hex: string; code: string; stock: number[] }>,
+  minStock = 3,
+): SeedVariant[] {
+  const result: SeedVariant[] = [];
+  for (const color of colors) {
+    sizes.forEach((size, index) => {
+      const cleanSize = size.toUpperCase().replace(/[^A-Z0-9]/g, '');
+      result.push({
+        size,
+        color: color.name,
+        colorHex: color.hex,
+        sku: `${baseSku}-${color.code}-${cleanSize}`,
+        stock: color.stock[index] ?? 0,
+        minStock,
+      });
+    });
+  }
+  return result;
 }
 
 const users: SeedUser[] = [
   {
-    email: 'admin@pos.local',
+    email: 'admin@benavente.pe',
     password: 'Admin123!',
-    fullName: 'Administrador General',
+    fullName: 'Valeria Quispe',
     role: Role.ADMIN,
-    phone: '+593 99 000 0001',
+    phone: '+51999111222',
   },
   {
-    email: 'cajero@pos.local',
-    password: 'Cajero123!',
-    fullName: 'Cajero Principal',
+    email: 'vendedor@benavente.pe',
+    password: 'Vendedor123!',
+    fullName: 'Diego Salazar',
     role: Role.CASHIER,
-    phone: '+593 99 000 0002',
+    phone: '+51999222333',
   },
   {
-    email: 'cliente@pos.local',
+    email: 'almacen@benavente.pe',
+    password: 'Almacen123!',
+    fullName: 'Camila Rojas',
+    role: Role.WAREHOUSE,
+    phone: '+51999333444',
+  },
+  {
+    email: 'cliente@benavente.pe',
     password: 'Cliente123!',
-    fullName: 'Cliente de Prueba',
+    fullName: 'Lucía Fernández',
     role: Role.CUSTOMER,
-    phone: '+593 99 000 0003',
+    phone: '+51999444555',
   },
 ];
 
-const categories: SeedCategory[] = [
+const categories = [
   {
-    name: 'Camisetas',
-    slug: 'camisetas',
-    description: 'Camisetas y tops para uso diario',
+    name: 'Polos',
+    slug: 'polos',
+    description: 'Polos de algodón pima y cortes relajados para todos los días.',
   },
   {
-    name: 'Sudaderas',
-    slug: 'sudaderas',
-    description: 'Sudaderas y hoodies con y sin cierre',
+    name: 'Casacas',
+    slug: 'casacas',
+    description: 'Casacas y hoodies pensados para el clima de la costa y la sierra.',
   },
   {
-    name: 'Gorras',
-    slug: 'gorras',
-    description: 'Gorras deportivas y de uso casual',
+    name: 'Pantalones',
+    slug: 'pantalones',
+    description: 'Cargos, joggers y cortes rectos con calce cómodo.',
   },
   {
     name: 'Accesorios',
     slug: 'accesorios',
-    description: 'Mochilas, botellas y complementos',
+    description: 'Gorras y totes de lona para completar tu outfit.',
   },
 ];
 
 const products: SeedProduct[] = [
   {
-    sku: 'CAM-001',
-    barcode: '7501000000011',
-    name: 'Camiseta básica negra',
-    slug: 'camiseta-basica-negra',
-    description: 'Camiseta de algodón peinado, corte regular',
-    price: 15.99,
-    cost: 8.5,
-    taxRate: 15,
-    stock: 40,
-    minStock: 10,
-    unit: 'UNIT',
-    categorySlug: 'camisetas',
+    sku: 'POL-001',
+    name: 'Polo Pima Hueso',
+    slug: 'polo-pima-hueso',
+    description:
+      'Polo de algodón pima peruano de tejido suave y caída limpia. Cuello redondo reforzado y corte regular.',
+    price: 79.9,
+    compareAtPrice: 99.9,
+    cost: 32,
+    categorySlug: 'polos',
+    featured: true,
+    image: '/images/products/polo-pima-hueso.webp',
+    variants: variants('POL-001', ['S', 'M', 'L', 'XL'], [
+      { name: 'Hueso', hex: '#EDE6DA', code: 'HU', stock: [12, 18, 14, 8] },
+      { name: 'Negro', hex: '#151515', code: 'NE', stock: [8, 14, 10, 4] },
+    ]),
   },
   {
-    sku: 'CAM-002',
-    barcode: '7501000000028',
-    name: 'Camiseta oversize blanca',
-    slug: 'camiseta-oversize-blanca',
-    description: 'Camiseta de algodón con corte oversize',
-    price: 18.99,
-    cost: 9.5,
-    taxRate: 15,
-    stock: 35,
-    minStock: 10,
-    unit: 'UNIT',
-    categorySlug: 'camisetas',
+    sku: 'POL-002',
+    name: 'Polo Pima Cobalto',
+    slug: 'polo-pima-cobalto',
+    description:
+      'El clásico polo de pima en azul cobalto profundo. Talla fiel, ideal para uso diario.',
+    price: 79.9,
+    cost: 32,
+    categorySlug: 'polos',
+    image: '/images/products/polo-pima-cobalto.webp',
+    variants: variants('POL-002', ['S', 'M', 'L', 'XL'], [
+      { name: 'Cobalto', hex: '#1D4ED8', code: 'CO', stock: [10, 16, 12, 6] },
+      { name: 'Blanco', hex: '#F7F5EF', code: 'BL', stock: [6, 10, 8, 0] },
+    ]),
   },
   {
-    sku: 'SUD-001',
-    barcode: '7501000000035',
-    name: 'Sudadera hoodie gris',
-    slug: 'sudadera-hoodie-gris',
-    description: 'Sudadera con capucha y bolsillo canguro',
-    price: 34.99,
-    cost: 18,
-    taxRate: 15,
-    stock: 25,
-    minStock: 8,
-    unit: 'UNIT',
-    categorySlug: 'sudaderas',
+    sku: 'POL-003',
+    name: 'Polo Oversize Tinta',
+    slug: 'polo-oversize-tinta',
+    description:
+      'Polo oversize de algodón pesado con hombros caídos y bastas anchas. Un básico editorial.',
+    price: 94.9,
+    compareAtPrice: 119.9,
+    cost: 38,
+    categorySlug: 'polos',
+    featured: true,
+    image: '/images/products/polo-oversize-tinta.webp',
+    variants: variants('POL-003', ['S', 'M', 'L', 'XL'], [
+      { name: 'Tinta', hex: '#121826', code: 'TI', stock: [6, 12, 9, 5] },
+      { name: 'Arena', hex: '#D8C7B2', code: 'AR', stock: [4, 8, 6, 2] },
+    ]),
   },
   {
-    sku: 'SUD-002',
-    barcode: '7501000000042',
-    name: 'Sudadera con cierre azul',
-    slug: 'sudadera-con-cierre-azul',
-    description: 'Sudadera con cierre frontal y cuello alto',
-    price: 39.99,
-    cost: 21,
-    taxRate: 15,
-    stock: 20,
-    minStock: 8,
-    unit: 'UNIT',
-    categorySlug: 'sudaderas',
+    sku: 'POL-004',
+    name: 'Polo Manga Larga Brisa',
+    slug: 'polo-manga-larga-brisa',
+    description:
+      'Polo de manga larga en algodón ligero, perfecto para las noches de brisa limeña.',
+    price: 109.9,
+    cost: 44,
+    categorySlug: 'polos',
+    image: '/images/products/polo-manga-larga-brisa.webp',
+    variants: variants('POL-004', ['S', 'M', 'L', 'XL'], [
+      { name: 'Arena', hex: '#D8C7B2', code: 'AR', stock: [6, 9, 7, 3] },
+      { name: 'Gris', hex: '#8A8F98', code: 'GR', stock: [1, 4, 3, 2] },
+    ]),
   },
   {
-    sku: 'GOR-001',
-    barcode: '7501000000059',
-    name: 'Gorra trucker negra',
-    slug: 'gorra-trucker-negra',
-    description: 'Gorra con panel frontal y cierre ajustable',
-    price: 12.99,
-    cost: 6,
-    taxRate: 15,
-    stock: 30,
-    minStock: 10,
-    unit: 'UNIT',
-    categorySlug: 'gorras',
+    sku: 'CAS-001',
+    name: 'Casaca Cortaviento Lima',
+    slug: 'casaca-cortaviento-lima',
+    description:
+      'Cortaviento liviano con capucha desmontable, cierres sellados y bolsillos con cierre. Resistente a la lluvia ligera.',
+    price: 229.9,
+    compareAtPrice: 279.9,
+    cost: 98,
+    categorySlug: 'casacas',
+    featured: true,
+    image: '/images/products/casaca-cortaviento-lima.webp',
+    variants: variants('CAS-001', ['S', 'M', 'L', 'XL'], [
+      { name: 'Tinta', hex: '#121826', code: 'TI', stock: [5, 8, 6, 3] },
+      { name: 'Cobalto', hex: '#1D4ED8', code: 'CO', stock: [3, 6, 4, 2] },
+    ]),
   },
   {
-    sku: 'GOR-002',
-    barcode: '7501000000066',
-    name: 'Gorra de béisbol blanca',
-    slug: 'gorra-de-beisbol-blanca',
-    description: 'Gorra de algodón con bordado frontal',
-    price: 14.99,
-    cost: 7,
-    taxRate: 15,
-    stock: 6,
-    minStock: 10,
-    unit: 'UNIT',
-    categorySlug: 'gorras',
+    sku: 'CAS-002',
+    name: 'Casaca Denim Sierra',
+    slug: 'casaca-denim-sierra',
+    description:
+      'Casaca de denim rígido con lavado medio, bolsillos frontales y botones metálicos.',
+    price: 249.9,
+    cost: 108,
+    categorySlug: 'casacas',
+    image: '/images/products/casaca-denim-sierra.webp',
+    variants: variants('CAS-002', ['S', 'M', 'L'], [
+      { name: 'Azul', hex: '#3B5B7E', code: 'AZ', stock: [4, 7, 5] },
+      { name: 'Negro', hex: '#151515', code: 'NE', stock: [2, 4, 1] },
+    ]),
+  },
+  {
+    sku: 'CAS-003',
+    name: 'Hoodie Felpa Bruma',
+    slug: 'hoodie-felpa-bruma',
+    description:
+      'Hoodie de felpa perchada de algodón, con capucha forrada y bolsillo canguro.',
+    price: 169.9,
+    cost: 72,
+    categorySlug: 'casacas',
+    image: '/images/products/hoodie-felpa-bruma.webp',
+    variants: variants('CAS-003', ['S', 'M', 'L', 'XL'], [
+      { name: 'Hueso', hex: '#EDE6DA', code: 'HU', stock: [7, 11, 8, 4] },
+      { name: 'Tinta', hex: '#121826', code: 'TI', stock: [5, 8, 6, 2] },
+    ]),
+  },
+  {
+    sku: 'PAN-001',
+    name: 'Pantalón Cargo Ruta',
+    slug: 'pantalon-cargo-ruta',
+    description:
+      'Pantalón cargo de algodón ripstop con bolsillos laterales amplios y cintura ajustable.',
+    price: 149.9,
+    compareAtPrice: 179.9,
+    cost: 62,
+    categorySlug: 'pantalones',
+    featured: true,
+    image: '/images/products/pantalon-cargo-ruta.webp',
+    variants: variants('PAN-001', ['28', '30', '32', '34', '36'], [
+      { name: 'Arena', hex: '#D8C7B2', code: 'AR', stock: [4, 8, 10, 7, 3] },
+      { name: 'Tinta', hex: '#121826', code: 'TI', stock: [3, 6, 8, 5, 2] },
+    ]),
+  },
+  {
+    sku: 'PAN-002',
+    name: 'Jogger Técnico Niebla',
+    slug: 'jogger-tecnico-niebla',
+    description:
+      'Jogger de tejido técnico con elasticidad en cuatro direcciones, puños ajustados y bolsillos con cierre.',
+    price: 129.9,
+    cost: 54,
+    categorySlug: 'pantalones',
+    image: '/images/products/jogger-tecnico-niebla.webp',
+    variants: variants('PAN-002', ['S', 'M', 'L', 'XL'], [
+      { name: 'Gris', hex: '#8A8F98', code: 'GR', stock: [6, 10, 8, 3] },
+      { name: 'Tinta', hex: '#121826', code: 'TI', stock: [4, 7, 5, 1] },
+    ]),
+  },
+  {
+    sku: 'PAN-003',
+    name: 'Pantalón Recto Andes',
+    slug: 'pantalon-recto-andes',
+    description:
+      'Pantalón de corte recto en twill de algodón, ideal para looks casuales y formales.',
+    price: 159.9,
+    cost: 66,
+    categorySlug: 'pantalones',
+    image: '/images/products/pantalon-recto-andes.webp',
+    variants: variants('PAN-003', ['28', '30', '32', '34'], [
+      { name: 'Negro', hex: '#151515', code: 'NE', stock: [5, 9, 8, 4] },
+      { name: 'Azul', hex: '#3B5B7E', code: 'AZ', stock: [2, 5, 4, 0] },
+    ]),
   },
   {
     sku: 'ACC-001',
-    barcode: '7501000000073',
-    name: 'Mochila urbana',
-    slug: 'mochila-urbana',
-    description: 'Mochila de 20 litros con compartimento para portátil',
-    price: 29.99,
-    cost: 16,
-    taxRate: 15,
-    stock: 15,
-    minStock: 5,
-    unit: 'UNIT',
+    name: 'Gorra Cobalto',
+    slug: 'gorra-cobalto',
+    description:
+      'Gorra de algodón con visera curva y bordado frontal de BenaVente. Cierre ajustable.',
+    price: 59.9,
+    cost: 22,
     categorySlug: 'accesorios',
+    image: '/images/products/gorra-cobalto.webp',
+    variants: variants('ACC-001', ['Única'], [
+      { name: 'Cobalto', hex: '#1D4ED8', code: 'CO', stock: [18] },
+      { name: 'Negro', hex: '#151515', code: 'NE', stock: [12] },
+    ]),
   },
   {
     sku: 'ACC-002',
-    barcode: '7501000000080',
-    name: 'Botella térmica 750 ml',
-    slug: 'botella-termica-750-ml',
-    description: 'Botella de acero inoxidable con tapa hermética',
-    price: 21.99,
-    cost: 11,
-    taxRate: 15,
-    stock: 45,
-    minStock: 10,
-    unit: 'UNIT',
+    name: 'Tote Lona Hueso',
+    slug: 'tote-lona-hueso',
+    description:
+      'Tote de lona gruesa de algodón con correas reforzadas y bolsillo interior.',
+    price: 69.9,
+    cost: 26,
     categorySlug: 'accesorios',
+    image: '/images/products/tote-lona-hueso.webp',
+    variants: variants('ACC-002', ['Única'], [
+      { name: 'Hueso', hex: '#EDE6DA', code: 'HU', stock: [5] },
+      { name: 'Arena', hex: '#D8C7B2', code: 'AR', stock: [9] },
+    ]),
   },
 ];
 
 const settings = [
   {
     key: 'store_name',
-    value: 'Tienda Demo',
+    value: 'BenaVente',
     description: 'Nombre comercial de la tienda',
   },
   {
     key: 'currency',
-    value: 'USD',
-    description: 'Moneda usada en precios y totales',
+    value: 'PEN',
+    description: 'Moneda base de la tienda',
+  },
+  {
+    key: 'exchange_rate',
+    value: 3.75,
+    description: 'Soles por dólar usado para mostrar y cobrar en USD',
   },
   {
     key: 'tax_rate',
-    value: 15,
-    description: 'Porcentaje de IVA por defecto',
+    value: 18,
+    description: 'IGV incluido en los precios de tienda (%)',
+  },
+  {
+    key: 'shipping_cost',
+    value: 12,
+    description: 'Costo de envío a domicilio en soles',
+  },
+  {
+    key: 'free_shipping_threshold',
+    value: 150,
+    description: 'Monto mínimo en soles para envío gratis',
   },
   {
     key: 'low_stock_threshold',
-    value: 10,
-    description: 'Umbral por defecto para alertas de stock bajo',
+    value: 3,
+    description: 'Umbral por defecto de stock bajo por variante',
+  },
+  {
+    key: 'store_email',
+    value: 'hola@benavente.pe',
+    description: 'Correo público de atención',
+  },
+  {
+    key: 'store_phone',
+    value: '+51 999 888 777',
+    description: 'Teléfono público de atención',
+  },
+  {
+    key: 'pickup_address',
+    value: 'Av. Larco 345, Miraflores, Lima',
+    description: 'Dirección de recojo en tienda',
+  },
+  {
+    key: 'instagram',
+    value: '@benavente.pe',
+    description: 'Usuario público de Instagram',
   },
 ];
 
@@ -232,7 +375,6 @@ async function seedUsers() {
 
   for (const user of users) {
     const passwordHash = await bcrypt.hash(user.password, 12);
-
     const record = await prisma.user.upsert({
       where: { email: user.email },
       update: {
@@ -251,7 +393,6 @@ async function seedUsers() {
         isActive: true,
       },
     });
-
     result.set(user.email, record.id);
   }
 
@@ -269,14 +410,8 @@ async function seedCategories() {
         description: category.description,
         isActive: true,
       },
-      create: {
-        name: category.name,
-        slug: category.slug,
-        description: category.description,
-        isActive: true,
-      },
+      create: { ...category, isActive: true },
     });
-
     result.set(category.slug, record.id);
   }
 
@@ -292,31 +427,110 @@ async function seedProducts(
 
   for (const product of products) {
     const categoryId = categoryIds.get(product.categorySlug);
-
     if (!categoryId) {
       throw new Error(`Categoría no encontrada: ${product.categorySlug}`);
     }
 
+    const totalStock = product.variants.reduce((sum, v) => sum + v.stock, 0);
+    const minStock = product.variants.reduce((sum, v) => sum + v.minStock, 0);
     const existing = await prisma.product.findUnique({
       where: { sku: product.sku },
+      include: { variants: true },
     });
 
+    const data = {
+      barcode: null,
+      name: product.name,
+      slug: product.slug,
+      description: product.description,
+      price: product.price,
+      compareAtPrice: product.compareAtPrice ?? null,
+      cost: product.cost,
+      taxRate: 18,
+      minStock,
+      unit: 'UNIT',
+      imageUrl: product.image,
+      featured: product.featured ?? false,
+      isActive: true,
+      categoryId,
+    };
+
     if (existing) {
-      await prisma.product.update({
-        where: { id: existing.id },
-        data: {
-          barcode: product.barcode,
-          name: product.name,
-          slug: product.slug,
-          description: product.description,
-          price: product.price,
-          cost: product.cost,
-          taxRate: product.taxRate,
-          minStock: product.minStock,
-          unit: product.unit,
-          categoryId,
-          isActive: true,
-        },
+      await prisma.$transaction(async (tx) => {
+        await tx.product.update({ where: { id: existing.id }, data });
+
+        await tx.productImage.deleteMany({ where: { productId: existing.id } });
+        await tx.productImage.create({
+          data: {
+            productId: existing.id,
+            url: product.image,
+            alt: product.name,
+            position: 0,
+          },
+        });
+
+        for (const variant of product.variants) {
+          const existingVariant = existing.variants.find(
+            (item) => item.sku === variant.sku,
+          );
+          if (existingVariant) {
+            await tx.productVariant.update({
+              where: { id: existingVariant.id },
+              data: {
+                size: variant.size,
+                color: variant.color,
+                colorHex: variant.colorHex,
+                minStock: variant.minStock,
+                isActive: true,
+              },
+            });
+          } else {
+            await tx.productVariant.create({
+              data: {
+                productId: existing.id,
+                sku: variant.sku,
+                size: variant.size,
+                color: variant.color,
+                colorHex: variant.colorHex,
+                stock: variant.stock,
+                minStock: variant.minStock,
+                isActive: true,
+              },
+            });
+            if (variant.stock > 0) {
+              await tx.inventoryMovement.create({
+                data: {
+                  productId: existing.id,
+                  variantId: (
+                    await tx.productVariant.findUniqueOrThrow({
+                      where: { sku: variant.sku },
+                      select: { id: true },
+                    })
+                  ).id,
+                  userId: adminId,
+                  type: InventoryMovementType.ADJUSTMENT,
+                  quantity: variant.stock,
+                  stockBefore: 0,
+                  stockAfter: variant.stock,
+                  unitCost: product.cost,
+                  reference: 'SEED_INITIAL_STOCK',
+                  note: 'Carga inicial de stock del seed',
+                },
+              });
+            }
+          }
+        }
+
+        const allVariants = await tx.productVariant.findMany({
+          where: { productId: existing.id, isActive: true },
+          select: { stock: true },
+        });
+        await tx.product.update({
+          where: { id: existing.id },
+          data: {
+            stock: allVariants.reduce((sum, v) => sum + v.stock, 0),
+          },
+        });
       });
       updated += 1;
       continue;
@@ -326,34 +540,51 @@ async function seedProducts(
       const record = await tx.product.create({
         data: {
           sku: product.sku,
-          barcode: product.barcode,
-          name: product.name,
-          slug: product.slug,
-          description: product.description,
-          price: product.price,
-          cost: product.cost,
-          taxRate: product.taxRate,
-          stock: product.stock,
-          minStock: product.minStock,
-          unit: product.unit,
-          categoryId,
-          isActive: true,
+          ...data,
+          stock: totalStock,
         },
       });
 
-      await tx.inventoryMovement.create({
+      await tx.productImage.create({
         data: {
           productId: record.id,
-          userId: adminId,
-          type: InventoryMovementType.ADJUSTMENT,
-          quantity: product.stock,
-          stockBefore: 0,
-          stockAfter: product.stock,
-          unitCost: product.cost,
-          reference: 'INITIAL_STOCK',
-          note: 'Carga inicial de stock del seed',
+          url: product.image,
+          alt: product.name,
+          position: 0,
         },
       });
+
+      for (const variant of product.variants) {
+        const createdVariant = await tx.productVariant.create({
+          data: {
+            productId: record.id,
+            sku: variant.sku,
+            size: variant.size,
+            color: variant.color,
+            colorHex: variant.colorHex,
+            stock: variant.stock,
+            minStock: variant.minStock,
+            isActive: true,
+          },
+        });
+
+        if (variant.stock > 0) {
+          await tx.inventoryMovement.create({
+            data: {
+              productId: record.id,
+              variantId: createdVariant.id,
+              userId: adminId,
+              type: InventoryMovementType.ADJUSTMENT,
+              quantity: variant.stock,
+              stockBefore: 0,
+              stockAfter: variant.stock,
+              unitCost: product.cost,
+              reference: 'SEED_INITIAL_STOCK',
+              note: 'Carga inicial de stock del seed',
+            },
+          });
+        }
+      }
     });
 
     created += 1;
@@ -366,36 +597,51 @@ async function seedSettings() {
   for (const setting of settings) {
     await prisma.storeSetting.upsert({
       where: { key: setting.key },
-      update: {
-        value: setting.value,
-        description: setting.description,
-      },
+      update: { value: setting.value, description: setting.description },
       create: setting,
     });
   }
-
   return settings.length;
+}
+
+async function seedAddress(customerId: string) {
+  const existing = await prisma.address.findFirst({
+    where: { userId: customerId, line1: 'Av. José Pardo 410, dpto. 502' },
+  });
+  if (existing) return false;
+
+  await prisma.address.create({
+    data: {
+      userId: customerId,
+      label: 'Casa',
+      recipientName: 'Lucía Fernández',
+      phone: '+51999444555',
+      line1: 'Av. José Pardo 410, dpto. 502',
+      district: 'Miraflores',
+      city: 'Lima',
+      region: 'Lima',
+      reference: 'Frente al parque central',
+      isDefault: true,
+    },
+  });
+  return true;
 }
 
 async function seedCashSession(cashierId: string) {
   const openSession = await prisma.cashSession.findFirst({
     where: { terminalId: 'POS-01', status: CashSessionStatus.OPEN },
   });
-
-  if (openSession) {
-    return false;
-  }
+  if (openSession) return false;
 
   await prisma.cashSession.create({
     data: {
       userId: cashierId,
       terminalId: 'POS-01',
       status: CashSessionStatus.OPEN,
-      openingAmount: 100,
+      openingAmount: 150,
       openingNotes: 'Sesión de caja abierta por el seed',
     },
   });
-
   return true;
 }
 
@@ -403,32 +649,36 @@ async function main() {
   const userIds = await seedUsers();
   const categoryIds = await seedCategories();
 
-  const adminId = userIds.get('admin@pos.local');
-  const cashierId = userIds.get('cajero@pos.local');
+  const adminId = userIds.get('admin@benavente.pe');
+  const cashierId = userIds.get('vendedor@benavente.pe');
+  const customerId = userIds.get('cliente@benavente.pe');
 
-  if (!adminId || !cashierId) {
+  if (!adminId || !cashierId || !customerId) {
     throw new Error('No se pudieron crear los usuarios base');
   }
 
   const productResult = await seedProducts(categoryIds, adminId);
   const settingsCount = await seedSettings();
+  const addressCreated = await seedAddress(customerId);
   const cashSessionCreated = await seedCashSession(cashierId);
 
-  console.log('Seed completado');
+  console.log('Seed BenaVente completado');
   console.log(`  Usuarios: ${userIds.size}`);
   console.log(`  Categorías: ${categoryIds.size}`);
   console.log(
     `  Productos: ${productResult.created} creados, ${productResult.updated} actualizados`,
   );
   console.log(`  Configuraciones: ${settingsCount}`);
+  console.log(`  Dirección demo: ${addressCreated ? 'creada' : 'ya existía'}`);
   console.log(
     `  Sesión de caja: ${cashSessionCreated ? 'abierta' : 'ya existía'}`,
   );
   console.log('');
-  console.log('Credenciales de prueba');
-  console.log('  admin@pos.local / Admin123!');
-  console.log('  cajero@pos.local / Cajero123!');
-  console.log('  cliente@pos.local / Cliente123!');
+  console.log('Accesos de prueba');
+  console.log('  cliente@benavente.pe / Cliente123!');
+  console.log('  vendedor@benavente.pe / Vendedor123!');
+  console.log('  almacen@benavente.pe / Almacen123!');
+  console.log('  admin@benavente.pe / Admin123!');
 }
 
 main()

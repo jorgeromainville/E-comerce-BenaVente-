@@ -1,24 +1,25 @@
 import {
   BadRequestException,
-  ConflictException,
-  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import {
   InventoryMovementType,
   Prisma,
-  Role,
 } from '../generated/prisma/client.js';
 import { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface.js';
+import { syncProductStock } from '../common/utils/stock.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AdjustInventoryDto } from './dto/adjust-inventory.dto.js';
 import { QueryInventoryMovementsDto } from './dto/query-inventory-movements.dto.js';
-import { ReserveStockDto } from './dto/reserve-stock.dto.js';
+import { ReleaseStockDto, ReserveStockDto } from './dto/reserve-stock.dto.js';
 
 const MOVEMENT_INCLUDE = {
   product: {
     select: { id: true, sku: true, name: true },
+  },
+  variant: {
+    select: { id: true, size: true, color: true, sku: true },
   },
   user: {
     select: { id: true, fullName: true },
@@ -28,8 +29,27 @@ const MOVEMENT_INCLUDE = {
   },
 } satisfies Prisma.InventoryMovementInclude;
 
-function round2(value: number): number {
-  return Math.round((value + Number.EPSILON) * 100) / 100;
+const PRODUCT_VARIANTS_INCLUDE = {
+  category: { select: { id: true, name: true, slug: true } },
+  variants: {
+    orderBy: [{ color: 'asc' }, { size: 'asc' }],
+  },
+  images: { orderBy: { position: 'asc' } },
+} satisfies Prisma.ProductInclude;
+
+export interface LowStockVariant {
+  variantId: string;
+  productId: string;
+  sku: string;
+  size: string;
+  color: string;
+  stock: number;
+  reservedStock: number;
+  minStock: number;
+  productName: string;
+  productSlug: string;
+  imageUrl: string | null;
+  categoryName: string;
 }
 
 @Injectable()
@@ -41,6 +61,9 @@ export class InventoryService {
 
     if (query.productId) {
       where.productId = query.productId;
+    }
+    if (query.variantId) {
+      where.variantId = query.variantId;
     }
     if (query.type) {
       where.type = query.type;
@@ -77,7 +100,7 @@ export class InventoryService {
   async getKardex(productId: string, query: QueryInventoryMovementsDto) {
     const product = await this.prisma.product.findUnique({
       where: { id: productId },
-      select: { id: true, sku: true, name: true, stock: true, reservedStock: true },
+      include: PRODUCT_VARIANTS_INCLUDE,
     });
 
     if (!product) {
@@ -86,6 +109,7 @@ export class InventoryService {
 
     const where: Prisma.InventoryMovementWhereInput = {
       productId,
+      ...(query.variantId ? { variantId: query.variantId } : {}),
       ...(query.type ? { type: query.type } : {}),
       ...(query.from || query.to
         ? {
@@ -125,66 +149,106 @@ export class InventoryService {
     dto: AdjustInventoryDto,
     user: AuthenticatedUser,
   ) {
-    if (user.role !== Role.ADMIN) {
-      throw new ForbiddenException('Solo administradores pueden ajustar inventario');
+    if (
+      (dto.type === InventoryMovementType.PURCHASE ||
+        dto.type === InventoryMovementType.RETURN) &&
+      dto.quantity <= 0
+    ) {
+      throw new BadRequestException(
+        'La cantidad debe ser positiva para compras y devoluciones',
+      );
     }
 
     const idempotencyKey = dto.idempotencyKey?.trim();
 
     if (idempotencyKey) {
       const existing = await this.prisma.inventoryMovement.findFirst({
-        where: { reference: idempotencyKey },
+        where: { reference: idempotencyKey, variantId: dto.variantId },
+        include: MOVEMENT_INCLUDE,
       });
 
       if (existing) {
-        return this.prisma.inventoryMovement.findUniqueOrThrow({
-          where: { id: existing.id },
-          include: MOVEMENT_INCLUDE,
+        const product = await this.prisma.product.findUniqueOrThrow({
+          where: { id: productId },
+          include: PRODUCT_VARIANTS_INCLUDE,
         });
+        return { product, movement: existing };
       }
     }
 
     return this.prisma.$transaction(async (tx) => {
       const product = await tx.product.findFirst({
         where: { id: productId, isActive: true },
-        select: { id: true, stock: true, cost: true },
+        select: { id: true, cost: true },
       });
 
       if (!product) {
         throw new NotFoundException('Producto no encontrado o inactivo');
       }
 
-      const stockBefore = product.stock;
-      const quantity = dto.quantity;
-      const newStock = stockBefore + quantity;
+      const rows = await tx.$queryRaw<
+        Array<{ id: string; stock: number; is_active: boolean }>
+      >`
+        SELECT "id", "stock", "is_active"
+        FROM "product_variants"
+        WHERE "id" = ${dto.variantId} AND "product_id" = ${productId}
+        FOR UPDATE
+      `;
 
-      if (newStock < 0) {
+      if (rows.length === 0) {
+        throw new NotFoundException(
+          'Variante no encontrada para el producto indicado',
+        );
+      }
+
+      const variant = rows[0];
+
+      if (!variant.is_active) {
+        throw new BadRequestException('La variante está inactiva');
+      }
+
+      const stockBefore = Number(variant.stock);
+      const stockAfter = stockBefore + dto.quantity;
+
+      if (stockAfter < 0) {
         throw new BadRequestException('El stock no puede ser negativo');
       }
 
       const unitCost = dto.unitCost ?? Number(product.cost);
 
-      const updatedProduct = await tx.product.update({
-        where: { id: productId },
-        data: {
-          stock: newStock,
-          cost: unitCost,
-        },
+      await tx.productVariant.update({
+        where: { id: dto.variantId },
+        data: { stock: stockAfter },
       });
+
+      if (dto.unitCost !== undefined) {
+        await tx.product.update({
+          where: { id: productId },
+          data: { cost: dto.unitCost },
+        });
+      }
+
+      await syncProductStock(tx, productId);
 
       const movement = await tx.inventoryMovement.create({
         data: {
           productId,
+          variantId: dto.variantId,
           userId: user.id,
           type: dto.type,
-          quantity,
+          quantity: dto.quantity,
           stockBefore,
-          stockAfter: newStock,
+          stockAfter,
           unitCost,
           reference: idempotencyKey ?? null,
-          note: dto.note?.trim(),
+          note: dto.note?.trim() || null,
         },
         include: MOVEMENT_INCLUDE,
+      });
+
+      const updatedProduct = await tx.product.findUniqueOrThrow({
+        where: { id: productId },
+        include: PRODUCT_VARIANTS_INCLUDE,
       });
 
       return { product: updatedProduct, movement };
@@ -196,44 +260,59 @@ export class InventoryService {
 
     if (idempotencyKey) {
       const existing = await this.prisma.inventoryMovement.findFirst({
-        where: { reference: idempotencyKey, type: InventoryMovementType.RESERVATION },
+        where: {
+          reference: idempotencyKey,
+          type: InventoryMovementType.RESERVATION,
+        },
+        include: MOVEMENT_INCLUDE,
       });
 
       if (existing) {
-        return this.prisma.inventoryMovement.findUniqueOrThrow({
-          where: { id: existing.id },
-          include: MOVEMENT_INCLUDE,
-        });
+        return existing;
       }
     }
 
     return this.prisma.$transaction(async (tx) => {
-      const rows = await tx.$queryRaw<Array<{ reserved_stock: number; stock: number }>>`
-        UPDATE "products"
-        SET "reserved_stock" = "reserved_stock" + ${dto.quantity}
-        WHERE "id" = ${dto.productId}
-          AND "is_active" = true
-          AND "stock" - "reserved_stock" >= ${dto.quantity}
-        RETURNING "reserved_stock", "stock"
+      const rows = await tx.$queryRaw<
+        Array<{
+          reserved_stock: number;
+          stock: number;
+          product_id: string;
+        }>
+      >`
+        UPDATE "product_variants" v
+        SET "reserved_stock" = v."reserved_stock" + ${dto.quantity},
+            "updated_at" = NOW()
+        FROM "products" p
+        WHERE v."id" = ${dto.variantId}
+          AND p."id" = v."product_id"
+          AND v."is_active" = true
+          AND p."is_active" = true
+          AND v."stock" - v."reserved_stock" >= ${dto.quantity}
+        RETURNING v."reserved_stock", v."stock", v."product_id"
       `;
 
       if (rows.length === 0) {
-        throw new BadRequestException('Stock disponible insuficiente para reservar');
+        throw new BadRequestException(
+          'Stock disponible insuficiente para reservar',
+        );
       }
 
+      const row = rows[0];
       const product = await tx.product.findUniqueOrThrow({
-        where: { id: dto.productId },
-        select: { id: true, stock: true, reservedStock: true, cost: true },
+        where: { id: row.product_id },
+        select: { cost: true },
       });
 
       const movement = await tx.inventoryMovement.create({
         data: {
-          productId: dto.productId,
+          productId: row.product_id,
+          variantId: dto.variantId,
           userId: user.id,
           type: InventoryMovementType.RESERVATION,
           quantity: dto.quantity,
-          stockBefore: product.stock,
-          stockAfter: product.stock,
+          stockBefore: Number(row.stock),
+          stockAfter: Number(row.stock),
           unitCost: product.cost,
           reference: idempotencyKey ?? null,
           note: 'Reserva de stock',
@@ -241,74 +320,114 @@ export class InventoryService {
         include: MOVEMENT_INCLUDE,
       });
 
-      return { product, movement };
+      return {
+        variantId: dto.variantId,
+        productId: row.product_id,
+        stock: Number(row.stock),
+        reservedStock: Number(row.reserved_stock),
+        available: Number(row.stock) - Number(row.reserved_stock),
+        movement,
+      };
     });
   }
 
   async release(
-    productId: string,
-    quantity: number,
+    variantId: string,
+    dto: ReleaseStockDto,
     user: AuthenticatedUser,
-    idempotencyKey?: string,
   ) {
-    if (idempotencyKey?.trim()) {
+    const idempotencyKey = dto.idempotencyKey?.trim();
+
+    if (idempotencyKey) {
       const existing = await this.prisma.inventoryMovement.findFirst({
-        where: { reference: idempotencyKey.trim(), type: InventoryMovementType.RELEASE },
+        where: {
+          reference: idempotencyKey,
+          type: InventoryMovementType.RELEASE,
+        },
+        include: MOVEMENT_INCLUDE,
       });
 
       if (existing) {
-        return this.prisma.inventoryMovement.findUniqueOrThrow({
-          where: { id: existing.id },
-          include: MOVEMENT_INCLUDE,
-        });
+        return existing;
       }
     }
 
     return this.prisma.$transaction(async (tx) => {
-      const rows = await tx.$queryRaw<Array<{ reserved_stock: number; stock: number }>>`
-        UPDATE "products"
-        SET "reserved_stock" = "reserved_stock" - ${quantity}
-        WHERE "id" = ${productId}
-          AND "reserved_stock" >= ${quantity}
-        RETURNING "reserved_stock", "stock"
+      const rows = await tx.$queryRaw<
+        Array<{
+          reserved_stock: number;
+          stock: number;
+          product_id: string;
+        }>
+      >`
+        UPDATE "product_variants"
+        SET "reserved_stock" = "reserved_stock" - ${dto.quantity},
+            "updated_at" = NOW()
+        WHERE "id" = ${variantId}
+          AND "reserved_stock" >= ${dto.quantity}
+        RETURNING "reserved_stock", "stock", "product_id"
       `;
 
       if (rows.length === 0) {
-        throw new BadRequestException('No hay stock reservado suficiente para liberar');
+        throw new BadRequestException(
+          'No hay stock reservado suficiente para liberar',
+        );
       }
 
+      const row = rows[0];
       const product = await tx.product.findUniqueOrThrow({
-        where: { id: productId },
-        select: { id: true, stock: true, reservedStock: true, cost: true },
+        where: { id: row.product_id },
+        select: { cost: true },
       });
 
       const movement = await tx.inventoryMovement.create({
         data: {
-          productId,
+          productId: row.product_id,
+          variantId,
           userId: user.id,
           type: InventoryMovementType.RELEASE,
-          quantity: -quantity,
-          stockBefore: product.stock,
-          stockAfter: product.stock,
+          quantity: -dto.quantity,
+          stockBefore: Number(row.stock),
+          stockAfter: Number(row.stock),
           unitCost: product.cost,
-          reference: idempotencyKey?.trim() ?? null,
+          reference: idempotencyKey ?? null,
           note: 'Liberación de reserva',
         },
         include: MOVEMENT_INCLUDE,
       });
 
-      return { product, movement };
+      return {
+        variantId,
+        productId: row.product_id,
+        stock: Number(row.stock),
+        reservedStock: Number(row.reserved_stock),
+        available: Number(row.stock) - Number(row.reserved_stock),
+        movement,
+      };
     });
   }
 
-  async getLowStock() {
-    return this.prisma.$queryRaw`
-      SELECT id, sku, name, stock, min_stock as "minStock",
-             (SELECT name FROM categories WHERE id = products.category_id) as category_name
-      FROM products
-      WHERE is_active = true
-        AND stock <= min_stock
-      ORDER BY stock ASC
+  async getLowStock(): Promise<LowStockVariant[]> {
+    return this.prisma.$queryRaw<LowStockVariant[]>`
+      SELECT v."id" AS "variantId",
+             v."product_id" AS "productId",
+             v."sku" AS "sku",
+             v."size" AS "size",
+             v."color" AS "color",
+             v."stock" AS "stock",
+             v."reserved_stock" AS "reservedStock",
+             v."min_stock" AS "minStock",
+             p."name" AS "productName",
+             p."slug" AS "productSlug",
+             p."image_url" AS "imageUrl",
+             c."name" AS "categoryName"
+      FROM "product_variants" v
+      JOIN "products" p ON p."id" = v."product_id"
+      JOIN "categories" c ON c."id" = p."category_id"
+      WHERE v."is_active" = true
+        AND p."is_active" = true
+        AND (v."stock" <= v."min_stock" OR v."stock" = 0)
+      ORDER BY v."stock" ASC, p."name" ASC
     `;
   }
 }

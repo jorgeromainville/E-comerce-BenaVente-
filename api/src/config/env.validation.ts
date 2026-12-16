@@ -12,6 +12,7 @@ export interface EnvVars {
   JWT_REFRESH_SECRET: string;
   JWT_REFRESH_EXPIRES_IN: number;
   CORS_ORIGIN: string;
+  WEB_URL: string;
   MOCKPAY_API_URL: string;
   MOCKPAY_SECRET_KEY: string;
   MOCKPAY_PUBLIC_KEY: string;
@@ -32,7 +33,10 @@ export const envValidationSchema = Joi.object<EnvVars, true>({
   JWT_EXPIRES_IN: Joi.number().integer().positive().default(900),
   JWT_REFRESH_SECRET: Joi.string().min(32).required(),
   JWT_REFRESH_EXPIRES_IN: Joi.number().integer().positive().default(604800),
-  CORS_ORIGIN: Joi.string().default('http://localhost:5173'),
+  CORS_ORIGIN: Joi.string().default(
+    'http://localhost:5173,http://localhost:4173,https://benavente.vercel.app',
+  ),
+  WEB_URL: Joi.string().uri().default('https://benavente.vercel.app'),
   MOCKPAY_API_URL: Joi.string()
     .uri()
     .default('https://api-mock-payment.funvaltech.cloud'),

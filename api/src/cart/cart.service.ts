@@ -1,6 +1,5 @@
 import {
   BadRequestException,
-  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -11,62 +10,99 @@ import { AddToCartDto, UpdateCartItemDto } from './dto/cart.dto.js';
 
 const CART_INCLUDE = {
   items: {
+    orderBy: { createdAt: 'asc' },
     include: {
-      product: {
-        select: {
-          id: true,
-          sku: true,
-          name: true,
-          price: true,
-          imageUrl: true,
-          stock: true,
-          isActive: true,
+      variant: {
+        include: {
+          product: {
+            select: {
+              id: true,
+              sku: true,
+              name: true,
+              slug: true,
+              price: true,
+              compareAtPrice: true,
+              imageUrl: true,
+              isActive: true,
+              category: { select: { id: true, name: true, slug: true } },
+            },
+          },
         },
       },
     },
   },
 } satisfies Prisma.CartInclude;
 
+type CartWithItems = Prisma.CartGetPayload<{ include: typeof CART_INCLUDE }>;
+
+function availableUnits(variant: { stock: number; reservedStock: number }): number {
+  return Math.max(variant.stock - variant.reservedStock, 0);
+}
+
 @Injectable()
 export class CartService {
   constructor(private readonly prisma: PrismaService) {}
 
-  private async getOrCreateCart(user: AuthenticatedUser | null, sessionId?: string) {
+  private async getOrCreateCart(
+    user: AuthenticatedUser | null,
+    sessionId?: string,
+  ): Promise<CartWithItems> {
     if (user) {
-      let cart = await this.prisma.cart.findUnique({
+      const existing = await this.prisma.cart.findUnique({
         where: { userId: user.id },
         include: CART_INCLUDE,
       });
+      if (existing) return existing;
 
-      if (!cart) {
-        cart = await this.prisma.cart.create({
-          data: { userId: user.id },
-          include: CART_INCLUDE,
-        });
-      }
-      return cart;
-    }
-
-    if (!sessionId) {
-      throw new BadRequestException('Se requiere sessionId para carritos anónimos');
-    }
-
-    let cart = await this.prisma.cart.findUnique({
-      where: { sessionId },
-      include: CART_INCLUDE,
-    });
-
-    if (!cart) {
-      cart = await this.prisma.cart.create({
-        data: { sessionId },
+      return this.prisma.cart.create({
+        data: { userId: user.id },
         include: CART_INCLUDE,
       });
     }
-    return cart;
+
+    if (!sessionId?.trim()) {
+      throw new BadRequestException(
+        'Se requiere sessionId para carritos anónimos',
+      );
+    }
+
+    const cleanSessionId = sessionId.trim();
+
+    const existing = await this.prisma.cart.findUnique({
+      where: { sessionId: cleanSessionId },
+      include: CART_INCLUDE,
+    });
+    if (existing) return existing;
+
+    return this.prisma.cart.create({
+      data: { sessionId: cleanSessionId },
+      include: CART_INCLUDE,
+    });
   }
 
   async getCart(user: AuthenticatedUser | null, sessionId?: string) {
     return this.getOrCreateCart(user, sessionId);
+  }
+
+  private async findSellableVariant(variantId: string) {
+    const variant = await this.prisma.productVariant.findFirst({
+      where: {
+        id: variantId,
+        isActive: true,
+        product: { isActive: true },
+      },
+      include: {
+        product: { select: { id: true, name: true, isActive: true } },
+      },
+    });
+
+    if (!variant) {
+      throw new NotFoundException(
+        'La variante no existe o el producto no está disponible',
+      );
+    }
+
+    return variant;
   }
 
   async addItem(
@@ -75,153 +111,161 @@ export class CartService {
     sessionId?: string,
   ) {
     const cart = await this.getOrCreateCart(user, sessionId);
-
-    const product = await this.prisma.product.findFirst({
-      where: { id: dto.productId, isActive: true },
-      select: { id: true, stock: true },
-    });
-
-    if (!product) {
-      throw new NotFoundException('Producto no encontrado o inactivo');
-    }
+    const variant = await this.findSellableVariant(dto.variantId);
 
     const existingItem = await this.prisma.cartItem.findUnique({
-      where: { cartId_productId: { cartId: cart.id, productId: dto.productId } },
+      where: {
+        cartId_variantId: { cartId: cart.id, variantId: variant.id },
+      },
     });
 
     const newQuantity = (existingItem?.quantity ?? 0) + dto.quantity;
+    const available = availableUnits(variant);
 
-    if (newQuantity > product.stock) {
-      throw new BadRequestException('Stock insuficiente');
+    if (newQuantity > available) {
+      throw new BadRequestException(
+        available > 0
+          ? `Solo hay ${available} unidad(es) disponibles de ${variant.product.name} (${variant.color}, ${variant.size})`
+          : `${variant.product.name} (${variant.color}, ${variant.size}) está agotado`,
+      );
     }
 
-    if (existingItem) {
-      return this.prisma.cartItem.update({
-        where: { id: existingItem.id },
-        data: { quantity: newQuantity },
-        include: { product: { select: { id: true, sku: true, name: true, price: true, imageUrl: true } } },
-      });
-    }
-
-    return this.prisma.cartItem.create({
-      data: {
+    await this.prisma.cartItem.upsert({
+      where: {
+        cartId_variantId: { cartId: cart.id, variantId: variant.id },
+      },
+      update: { quantity: newQuantity },
+      create: {
         cartId: cart.id,
-        productId: dto.productId,
+        variantId: variant.id,
         quantity: dto.quantity,
       },
-      include: { product: { select: { id: true, sku: true, name: true, price: true, imageUrl: true } } },
     });
+
+    return this.getCart(user, sessionId);
   }
 
   async updateItem(
     user: AuthenticatedUser | null,
-    productId: string,
+    variantId: string,
     dto: UpdateCartItemDto,
     sessionId?: string,
   ) {
     const cart = await this.getOrCreateCart(user, sessionId);
 
     const item = await this.prisma.cartItem.findUnique({
-      where: { cartId_productId: { cartId: cart.id, productId } },
+      where: { cartId_variantId: { cartId: cart.id, variantId } },
     });
 
     if (!item) {
-      throw new NotFoundException('El producto no está en el carrito');
+      throw new NotFoundException('La variante no está en el carrito');
     }
 
-    const product = await this.prisma.product.findUnique({
-      where: { id: productId },
-      select: { stock: true },
-    });
+    const variant = await this.findSellableVariant(variantId);
+    const available = availableUnits(variant);
 
-    if (!product || dto.quantity > product.stock) {
-      throw new BadRequestException('Stock insuficiente');
+    if (dto.quantity > available) {
+      throw new BadRequestException(
+        available > 0
+          ? `Solo hay ${available} unidad(es) disponibles de ${variant.product.name}`
+          : `${variant.product.name} está agotado`,
+      );
     }
 
-    return this.prisma.cartItem.update({
+    await this.prisma.cartItem.update({
       where: { id: item.id },
       data: { quantity: dto.quantity },
-      include: { product: { select: { id: true, sku: true, name: true, price: true, imageUrl: true } } },
     });
+
+    return this.getCart(user, sessionId);
   }
 
   async removeItem(
     user: AuthenticatedUser | null,
-    productId: string,
+    variantId: string,
     sessionId?: string,
   ) {
     const cart = await this.getOrCreateCart(user, sessionId);
 
-    const item = await this.prisma.cartItem.findUnique({
-      where: { cartId_productId: { cartId: cart.id, productId } },
+    await this.prisma.cartItem.deleteMany({
+      where: { cartId: cart.id, variantId },
     });
 
-    if (!item) {
-      throw new NotFoundException('El producto no está en el carrito');
-    }
-
-    await this.prisma.cartItem.delete({ where: { id: item.id } });
-
-    return { success: true };
+    return this.getCart(user, sessionId);
   }
 
   async clearCart(user: AuthenticatedUser | null, sessionId?: string) {
     const cart = await this.getOrCreateCart(user, sessionId);
-
     await this.prisma.cartItem.deleteMany({ where: { cartId: cart.id } });
-
-    return { success: true };
+    return this.getCart(user, sessionId);
   }
 
   async mergeCarts(user: AuthenticatedUser, sessionId: string) {
     const anonCart = await this.prisma.cart.findUnique({
-      where: { sessionId },
+      where: { sessionId: sessionId.trim() },
       include: { items: true },
     });
 
     if (!anonCart || anonCart.items.length === 0) {
-      return { merged: 0 };
+      if (anonCart) {
+        await this.prisma.cart.delete({ where: { id: anonCart.id } });
+      }
+      return { merged: 0, cart: await this.getCart(user) };
     }
 
     const userCart = await this.getOrCreateCart(user);
     let merged = 0;
 
     for (const item of anonCart.items) {
-      const product = await this.prisma.product.findUnique({
-        where: { id: item.productId },
-        select: { stock: true },
+      const variant = await this.prisma.productVariant.findFirst({
+        where: {
+          id: item.variantId,
+          isActive: true,
+          product: { isActive: true },
+        },
+        select: { id: true, stock: true, reservedStock: true },
       });
 
-      if (!product) continue;
+      if (!variant) continue;
+
+      const available = availableUnits(variant);
+      if (available <= 0) continue;
 
       const existing = await this.prisma.cartItem.findUnique({
-        where: { cartId_productId: { cartId: userCart.id, productId: item.productId } },
+        where: {
+          cartId_variantId: {
+            cartId: userCart.id,
+            variantId: item.variantId,
+          },
+        },
       });
 
-      const newQty = Math.min(
+      const newQuantity = Math.min(
         (existing?.quantity ?? 0) + item.quantity,
-        product.stock,
+        available,
       );
+
+      if (newQuantity <= 0) continue;
 
       if (existing) {
         await this.prisma.cartItem.update({
           where: { id: existing.id },
-          data: { quantity: newQty },
+          data: { quantity: newQuantity },
         });
       } else {
         await this.prisma.cartItem.create({
           data: {
             cartId: userCart.id,
-            productId: item.productId,
-            quantity: newQty,
+            variantId: item.variantId,
+            quantity: newQuantity,
           },
         });
       }
-      merged++;
+      merged += 1;
     }
 
     await this.prisma.cart.delete({ where: { id: anonCart.id } });
 
-    return { merged };
+    return { merged, cart: await this.getCart(user) };
   }
 }

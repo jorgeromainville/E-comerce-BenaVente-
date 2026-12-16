@@ -1,4 +1,3 @@
-
 generator client {
   provider = "prisma-client"
   output   = "../src/generated/prisma"
@@ -8,10 +7,10 @@ datasource db {
   provider = "postgresql"
 }
 
-
 enum Role {
   ADMIN
   CASHIER
+  WAREHOUSE
   CUSTOMER
 }
 
@@ -72,7 +71,6 @@ enum CashMovementType {
   REFUND
 }
 
-
 model User {
   id           String    @id @default(cuid())
   email        String    @unique
@@ -91,8 +89,10 @@ model User {
   salesAsCustomer    Sale[]            @relation("CustomerSales")
   salesAsCashier     Sale[]            @relation("CashierSales")
   inventoryMovements InventoryMovement[]
+  statusEvents       SaleStatusEvent[]
   auditLogs          AuditLog[]
   cart               Cart?
+  addresses          Address[]
 
   @@index([role, isActive])
   @@map("users")
@@ -114,6 +114,27 @@ model RefreshToken {
   @@map("refresh_tokens")
 }
 
+model Address {
+  id            String   @id @default(cuid())
+  userId        String   @map("user_id")
+  label         String?
+  recipientName String   @map("recipient_name")
+  phone         String
+  line1         String
+  line2         String?
+  district      String?
+  city          String
+  region        String?
+  reference     String?
+  isDefault     Boolean  @default(false) @map("is_default")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("addresses")
+}
 
 model Category {
   id          String   @id @default(cuid())
@@ -130,60 +151,104 @@ model Category {
 }
 
 model Product {
-  id            String   @id @default(cuid())
-  sku           String   @unique
-  barcode       String?  @unique
-  name          String
-  slug          String   @unique
-  description   String?
-  price         Decimal  @db.Decimal(12, 2)
-  cost          Decimal  @default(0) @db.Decimal(12, 2)
-  taxRate       Decimal  @default(0) @db.Decimal(5, 2) @map("tax_rate")
-  stock         Int      @default(0)
-  reservedStock Int      @default(0) @map("reserved_stock")
-  minStock      Int      @default(0) @map("min_stock")
-  unit          String   @default("UNIT")
-  imageUrl      String?  @map("image_url")
-  isActive      Boolean  @default(true) @map("is_active")
-  categoryId    String   @map("category_id")
-  createdAt     DateTime @default(now()) @map("created_at")
-  updatedAt     DateTime @updatedAt @map("updated_at")
+  id             String   @id @default(cuid())
+  sku            String   @unique
+  barcode        String?  @unique
+  name           String
+  slug           String   @unique
+  description    String?
+  price          Decimal  @db.Decimal(12, 2)
+  compareAtPrice Decimal? @map("compare_at_price") @db.Decimal(12, 2)
+  cost           Decimal  @default(0) @db.Decimal(12, 2)
+  taxRate        Decimal  @default(18) @map("tax_rate") @db.Decimal(5, 2)
+  stock          Int      @default(0)
+  reservedStock  Int      @default(0) @map("reserved_stock")
+  minStock       Int      @default(0) @map("min_stock")
+  unit           String   @default("UNIT")
+  imageUrl       String?  @map("image_url")
+  featured       Boolean  @default(false)
+  isActive       Boolean  @default(true) @map("is_active")
+  categoryId     String   @map("category_id")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
 
   category           Category            @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  variants           ProductVariant[]
+  images             ProductImage[]
   saleItems          SaleItem[]
   inventoryMovements InventoryMovement[]
-  cartItems          CartItem[]
 
   @@index([categoryId, isActive])
   @@index([name])
   @@index([stock])
+  @@index([featured, isActive])
   @@map("products")
 }
 
+model ProductVariant {
+  id            String   @id @default(cuid())
+  productId     String   @map("product_id")
+  size          String
+  color         String
+  colorHex      String?  @map("color_hex")
+  sku           String   @unique
+  stock         Int      @default(0)
+  reservedStock Int      @default(0) @map("reserved_stock")
+  minStock      Int      @default(0) @map("min_stock")
+  isActive      Boolean  @default(true) @map("is_active")
+  createdAt     DateTime @default(now()) @map("created_at")
+  updatedAt     DateTime @updatedAt @map("updated_at")
+
+  product            Product             @relation(fields: [productId], references: [id], onDelete: Cascade)
+  cartItems          CartItem[]
+  saleItems          SaleItem[]
+  inventoryMovements InventoryMovement[]
+
+  @@unique([productId, size, color])
+  @@index([productId, isActive])
+  @@index([stock])
+  @@map("product_variants")
+}
+
+model ProductImage {
+  id        String   @id @default(cuid())
+  productId String   @map("product_id")
+  url       String
+  alt       String?
+  position  Int      @default(0)
+  createdAt DateTime @default(now()) @map("created_at")
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([productId, position])
+  @@map("product_images")
+}
 
 model InventoryMovement {
-  id         String                @id @default(cuid())
-  productId  String                @map("product_id")
-  userId     String?               @map("user_id")
-  saleId     String?               @map("sale_id")
-  type       InventoryMovementType
-  quantity   Int
-  stockBefore Int                  @map("stock_before")
-  stockAfter  Int                  @map("stock_after")
-  unitCost   Decimal?              @map("unit_cost") @db.Decimal(12, 2)
-  reference  String?
-  note       String?
-  createdAt  DateTime              @default(now()) @map("created_at")
+  id          String                @id @default(cuid())
+  productId   String                @map("product_id")
+  variantId   String?               @map("variant_id")
+  userId      String?               @map("user_id")
+  saleId      String?               @map("sale_id")
+  type        InventoryMovementType
+  quantity    Int
+  stockBefore Int                   @map("stock_before")
+  stockAfter  Int                   @map("stock_after")
+  unitCost    Decimal?              @map("unit_cost") @db.Decimal(12, 2)
+  reference   String?
+  note        String?
+  createdAt   DateTime              @default(now()) @map("created_at")
 
-  product Product @relation(fields: [productId], references: [id], onDelete: Restrict)
-  user    User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
-  sale    Sale?   @relation(fields: [saleId], references: [id], onDelete: SetNull)
+  product Product         @relation(fields: [productId], references: [id], onDelete: Restrict)
+  variant ProductVariant? @relation(fields: [variantId], references: [id], onDelete: Restrict)
+  user    User?           @relation(fields: [userId], references: [id], onDelete: SetNull)
+  sale    Sale?           @relation(fields: [saleId], references: [id], onDelete: SetNull)
 
   @@index([productId, createdAt])
+  @@index([variantId, createdAt])
   @@index([saleId])
   @@map("inventory_movements")
 }
-
 
 model CashSession {
   id            String            @id @default(cuid())
@@ -226,7 +291,6 @@ model CashMovement {
   @@map("cash_movements")
 }
 
-
 model Sale {
   id            String      @id @default(cuid())
   code          String      @unique
@@ -236,15 +300,18 @@ model Sale {
   cashierId     String?     @map("cashier_id")
   cashSessionId String?     @map("cash_session_id")
 
+  currency     String  @default("PEN")
+  exchangeRate Decimal @default(1) @map("exchange_rate") @db.Decimal(12, 4)
+
   subtotal      Decimal @db.Decimal(12, 2)
   taxTotal      Decimal @map("tax_total") @db.Decimal(12, 2)
   discountTotal Decimal @default(0) @map("discount_total") @db.Decimal(12, 2)
   shippingCost  Decimal @default(0) @map("shipping_cost") @db.Decimal(12, 2)
   total         Decimal @db.Decimal(12, 2)
 
-  paymentMethod PaymentMethod @map("payment_method")
-  amountReceived Decimal?     @map("amount_received") @db.Decimal(12, 2)
-  changeGiven    Decimal?     @map("change_given") @db.Decimal(12, 2)
+  paymentMethod  PaymentMethod @map("payment_method")
+  amountReceived Decimal?      @map("amount_received") @db.Decimal(12, 2)
+  changeGiven    Decimal?      @map("change_given") @db.Decimal(12, 2)
 
   deliveryType      DeliveryType @default(PICKUP) @map("delivery_type")
   deliveryAddress   String?      @map("delivery_address")
@@ -268,6 +335,7 @@ model Sale {
 
   items              SaleItem[]
   payments           Payment[]
+  statusEvents       SaleStatusEvent[]
   inventoryMovements InventoryMovement[]
   cashMovements      CashMovement[]
 
@@ -281,8 +349,11 @@ model SaleItem {
   id          String  @id @default(cuid())
   saleId      String  @map("sale_id")
   productId   String  @map("product_id")
+  variantId   String  @map("variant_id")
   productName String  @map("product_name")
   sku         String
+  size        String?
+  color       String?
   quantity    Int
   unitPrice   Decimal @map("unit_price") @db.Decimal(12, 2)
   unitCost    Decimal @map("unit_cost") @db.Decimal(12, 2)
@@ -290,32 +361,53 @@ model SaleItem {
   discount    Decimal @default(0) @db.Decimal(12, 2)
   lineTotal   Decimal @map("line_total") @db.Decimal(12, 2)
 
-  sale    Sale    @relation(fields: [saleId], references: [id], onDelete: Cascade)
-  product Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+  sale    Sale           @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  product Product        @relation(fields: [productId], references: [id], onDelete: Restrict)
+  variant ProductVariant @relation(fields: [variantId], references: [id], onDelete: Restrict)
 
-  @@unique([saleId, productId])
+  @@unique([saleId, variantId])
   @@index([productId])
+  @@index([variantId])
   @@map("sale_items")
 }
 
+model SaleStatusEvent {
+  id         String      @id @default(cuid())
+  saleId     String      @map("sale_id")
+  fromStatus SaleStatus? @map("from_status")
+  toStatus   SaleStatus  @map("to_status")
+  userId     String?     @map("user_id")
+  note       String?
+  createdAt  DateTime    @default(now()) @map("created_at")
+
+  sale Sale  @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([saleId, createdAt])
+  @@map("sale_status_events")
+}
+
 model Payment {
-  id         String        @id @default(cuid())
-  saleId     String        @map("sale_id")
-  method     PaymentMethod
-  status     PaymentStatus @default(PENDING)
-  amount     Decimal       @db.Decimal(12, 2)
-  provider   String?
-  reference  String?       @unique
-  paidAt     DateTime?     @map("paid_at")
-  rawPayload Json?         @map("raw_payload")
-  createdAt  DateTime      @default(now()) @map("created_at")
+  id               String        @id @default(cuid())
+  saleId           String        @map("sale_id")
+  method           PaymentMethod
+  status           PaymentStatus @default(PENDING)
+  amount           Decimal       @db.Decimal(12, 2)
+  currency         String        @default("PEN")
+  originalAmount   Decimal?      @map("original_amount") @db.Decimal(12, 2)
+  originalCurrency String?       @map("original_currency")
+  exchangeRate     Decimal?      @map("exchange_rate") @db.Decimal(12, 4)
+  provider         String?
+  reference        String?       @unique
+  paidAt           DateTime?     @map("paid_at")
+  rawPayload       Json?         @map("raw_payload")
+  createdAt        DateTime      @default(now()) @map("created_at")
 
   sale Sale @relation(fields: [saleId], references: [id], onDelete: Cascade)
 
   @@index([saleId, status])
   @@map("payments")
 }
-
 
 model AuditLog {
   id        String   @id @default(cuid())
@@ -344,11 +436,11 @@ model StoreSetting {
 }
 
 model Cart {
-  id        String     @id @default(cuid())
-  userId    String?    @unique @map("user_id")
-  sessionId String?    @unique @map("session_id")
-  createdAt DateTime   @default(now()) @map("created_at")
-  updatedAt DateTime   @updatedAt @map("updated_at")
+  id        String   @id @default(cuid())
+  userId    String?  @unique @map("user_id")
+  sessionId String?  @unique @map("session_id")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
 
   user  User?      @relation(fields: [userId], references: [id], onDelete: Cascade)
   items CartItem[]
@@ -361,15 +453,15 @@ model Cart {
 model CartItem {
   id        String   @id @default(cuid())
   cartId    String   @map("cart_id")
-  productId String   @map("product_id")
+  variantId String   @map("variant_id")
   quantity  Int
   createdAt DateTime @default(now()) @map("created_at")
   updatedAt DateTime @updatedAt @map("updated_at")
 
-  cart    Cart    @relation(fields: [cartId], references: [id], onDelete: Cascade)
-  product Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+  cart    Cart           @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  variant ProductVariant @relation(fields: [variantId], references: [id], onDelete: Restrict)
 
-  @@unique([cartId, productId])
-  @@index([productId])
+  @@unique([cartId, variantId])
+  @@index([variantId])
   @@map("cart_items")
 }

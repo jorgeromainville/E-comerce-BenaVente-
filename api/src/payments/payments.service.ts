@@ -10,7 +10,6 @@ import {
 import { ConfigService } from '@nestjs/config';
 import {
   InventoryMovementType,
-  PaymentMethod,
   PaymentStatus,
   Prisma,
   Role,
@@ -19,11 +18,32 @@ import {
 } from '../generated/prisma/client.js';
 import { AuthenticatedUser } from '../auth/interfaces/authenticated-user.interface.js';
 import { EnvVars } from '../config/env.validation.js';
+import {
+  Currency,
+  convertMoney,
+} from '../common/utils/money.js';
+import {
+  lockSale,
+  recordStatusEvent,
+} from '../common/utils/sale-transitions.js';
+import {
+  deductVariantStock,
+  syncProductStock,
+} from '../common/utils/stock.js';
 import { PrismaService } from '../prisma/prisma.service.js';
-import { PaymentWebhookDto, QueryPaymentsDto } from './dto/payment.dto.js';
 import { MockpayWebhookDto } from './dto/mockpay.dto.js';
+import { QueryPaymentsDto } from './dto/payment.dto.js';
 
 const MOCKPAY_PROVIDER = 'MOCKPAY';
+
+export interface MockpayEventResult {
+  received: boolean;
+  duplicated: boolean;
+  ignored: boolean;
+  orderCode: string;
+  paymentStatus: PaymentStatus;
+  saleStatus: SaleStatus;
+}
 
 @Injectable()
 export class PaymentsService {
@@ -31,62 +51,6 @@ export class PaymentsService {
     private readonly prisma: PrismaService,
     private readonly config: ConfigService<EnvVars, true>,
   ) {}
-
-  async handleWebhook(dto: PaymentWebhookDto) {
-    const payment = await this.prisma.payment.findFirst({
-      where: {
-        OR: [{ reference: dto.externalReference }, { provider: dto.providerId }],
-        method: dto.method,
-      },
-      include: { sale: true },
-    });
-
-    if (!payment) {
-      throw new NotFoundException('Pago no encontrado para la referencia provista');
-    }
-
-    if (payment.status === PaymentStatus.APPROVED && dto.status === PaymentStatus.APPROVED) {
-      return payment;
-    }
-
-    return this.prisma.$transaction(async (tx) => {
-      const updatedPayment = await tx.payment.update({
-        where: { id: payment.id },
-        data: {
-          status: dto.status,
-          provider: dto.providerId ?? payment.provider,
-          reference: dto.externalReference ?? payment.reference,
-          rawPayload: dto.rawPayload as Prisma.InputJsonValue,
-          paidAt: dto.status === PaymentStatus.APPROVED ? new Date() : null,
-        },
-      });
-
-      if (
-        dto.status === PaymentStatus.APPROVED &&
-        payment.sale.status === SaleStatus.PENDING_PAYMENT
-      ) {
-        await tx.sale.update({
-          where: { id: payment.saleId },
-          data: { status: SaleStatus.PAID },
-        });
-      }
-
-      if (
-        dto.status === PaymentStatus.REJECTED &&
-        payment.sale.status === SaleStatus.PENDING_PAYMENT
-      ) {
-        await tx.sale.update({
-          where: { id: payment.saleId },
-          data: { status: SaleStatus.CANCELLED, cancelReason: 'Pago rechazado' },
-        });
-      }
-
-      return tx.payment.findUniqueOrThrow({
-        where: { id: payment.id },
-        include: { sale: true },
-      });
-    });
-  }
 
   async createMockpayIntent(saleId: string, user: AuthenticatedUser) {
     const sale = await this.prisma.sale.findUnique({
@@ -106,7 +70,7 @@ export class PaymentsService {
       throw new BadRequestException('El pedido ya está pagado');
     }
 
-    if (sale.status === SaleStatus.CANCELLED || sale.status === SaleStatus.REFUNDED) {
+    if (sale.status !== SaleStatus.PENDING_PAYMENT) {
       throw new BadRequestException('El pedido no admite un nuevo pago');
     }
 
@@ -118,22 +82,42 @@ export class PaymentsService {
       );
     }
 
-    const apiUrl = this.config.get('MOCKPAY_API_URL', { infer: true }).replace(/\/$/, '');
+    const apiUrl = this.config
+      .get('MOCKPAY_API_URL', { infer: true })
+      .replace(/\/$/, '');
+
+    const saleCurrency: Currency = sale.currency === 'USD' ? 'USD' : 'PEN';
+    const exchangeRate = Number(sale.exchangeRate) || 1;
+    const chargeAmount = convertMoney(
+      Number(sale.total),
+      saleCurrency,
+      'USD',
+      exchangeRate,
+    );
+
+    if (chargeAmount <= 0) {
+      throw new BadRequestException('El importe a cobrar debe ser mayor a cero');
+    }
 
     const intent = await this.requestMockpayIntent(
       apiUrl,
       secretKey,
-      Number(sale.total),
+      chargeAmount,
       sale.code,
     );
 
     const existing =
-      sale.payments.find((payment) => payment.provider === MOCKPAY_PROVIDER) ?? sale.payments[0];
+      sale.payments.find((payment) => payment.provider === MOCKPAY_PROVIDER) ??
+      sale.payments[0];
 
     const data = {
       method: sale.paymentMethod,
       status: PaymentStatus.PENDING,
-      amount: sale.total,
+      amount: chargeAmount,
+      currency: 'USD',
+      originalAmount: sale.total,
+      originalCurrency: saleCurrency,
+      exchangeRate,
       provider: MOCKPAY_PROVIDER,
       reference: intent.transactionId,
       rawPayload: intent.raw,
@@ -154,141 +138,243 @@ export class PaymentsService {
     return {
       saleId: sale.id,
       orderCode: sale.code,
-      amount: Number(sale.total),
+      amount: chargeAmount,
       currency: 'USD',
+      originalAmount: Number(sale.total),
+      originalCurrency: saleCurrency,
+      exchangeRate,
       transactionId: intent.transactionId,
       checkoutUrl: intent.checkoutUrl,
     };
   }
 
-  async handleMockpayWebhook(dto: MockpayWebhookDto) {
+  async handleMockpayWebhook(dto: MockpayWebhookDto): Promise<MockpayEventResult> {
     const raw = (dto ?? {}) as Partial<MockpayWebhookDto>;
     const transactionId = typeof raw.id === 'string' ? raw.id.trim() : '';
     const status = typeof raw.status === 'string' ? raw.status.toUpperCase() : '';
     const event = typeof raw.event === 'string' ? raw.event : '';
     const metadata = raw.metadata ?? {};
-    const orderCode = typeof metadata.order_id === 'string' ? metadata.order_id.trim() : '';
+    const orderCode =
+      typeof metadata.order_id === 'string' ? metadata.order_id.trim() : '';
 
     if (!transactionId) {
-      throw new BadRequestException('El webhook no incluye el id de la transacción');
+      throw new BadRequestException(
+        'El webhook no incluye el id de la transacción',
+      );
     }
 
     if (!orderCode) {
       throw new BadRequestException('El webhook no incluye metadata.order_id');
     }
 
-    if (!status) {
-      throw new BadRequestException('El webhook no incluye el estado del pago');
+    if (!status && !event) {
+      throw new BadRequestException(
+        'El webhook no incluye el estado del pago',
+      );
     }
 
+    const approved = status === 'SUCCEEDED' || event === 'payment.succeeded';
+
+    return this.processMockpayEvent({
+      transactionId,
+      orderCode,
+      approved,
+      raw,
+    });
+  }
+
+  /**
+   * Confirma manualmente un pago en sandbox (botón "Confirmar pago").
+   * Usa el mismo flujo idempotente y transaccional que el webhook.
+   */
+  async confirmSandboxPayment(
+    saleId: string,
+    user: AuthenticatedUser,
+  ): Promise<MockpayEventResult> {
     const sale = await this.prisma.sale.findUnique({
-      where: { code: orderCode },
-      include: { payments: true, items: true },
+      where: { id: saleId },
+      include: { payments: true },
     });
 
     if (!sale || sale.channel !== SaleChannel.ONLINE) {
-      throw new NotFoundException('Pedido no encontrado para el webhook de MockPay');
+      throw new NotFoundException('Pedido no encontrado');
+    }
+
+    if (user.role === Role.CUSTOMER && sale.customerId !== user.id) {
+      throw new ForbiddenException('El pedido pertenece a otro cliente');
+    }
+
+    const payment = sale.payments[0];
+    const transactionId = payment?.reference ?? `sandbox-${sale.code}`;
+
+    const raw = {
+      event: 'payment.succeeded',
+      id: transactionId,
+      amount: payment ? Number(payment.amount) : Number(sale.total),
+      currency: 'USD',
+      status: 'SUCCEEDED',
+      metadata: { order_id: sale.code },
+      created_at: new Date().toISOString(),
+      sandbox_confirmation: true,
+    };
+
+    return this.processMockpayEvent({
+      transactionId,
+      orderCode: sale.code,
+      approved: true,
+      raw,
+    });
+  }
+
+  private async processMockpayEvent(input: {
+    transactionId: string;
+    orderCode: string;
+    approved: boolean;
+    raw: unknown;
+  }): Promise<MockpayEventResult> {
+    const sale = await this.prisma.sale.findUnique({
+      where: { code: input.orderCode },
+      include: { payments: true },
+    });
+
+    if (!sale || sale.channel !== SaleChannel.ONLINE) {
+      throw new NotFoundException(
+        'Pedido no encontrado para el webhook de MockPay',
+      );
     }
 
     const payment =
-      sale.payments.find((item) => item.reference === transactionId) ??
+      sale.payments.find((item) => item.reference === input.transactionId) ??
       sale.payments.find((item) => item.provider === MOCKPAY_PROVIDER) ??
       sale.payments[0];
 
     if (!payment) {
-      throw new NotFoundException('Pago no encontrado para el pedido del webhook');
-    }
-
-    if (
-      sale.status === SaleStatus.PAID ||
-      sale.status === SaleStatus.CANCELLED ||
-      sale.status === SaleStatus.REFUNDED
-    ) {
-      return {
-        received: true,
-        ignored: true,
-        orderCode: sale.code,
-        paymentStatus: payment.status,
-        saleStatus: sale.status,
-      };
-    }
-
-    const approved = status === 'SUCCEEDED' || event === 'payment.succeeded';
-    const nextStatus = approved ? PaymentStatus.APPROVED : PaymentStatus.REJECTED;
-
-    if (payment.status === nextStatus) {
-      return {
-        received: true,
-        duplicated: true,
-        orderCode: sale.code,
-        paymentStatus: payment.status,
-        saleStatus: sale.status,
-      };
+      throw new NotFoundException(
+        'Pago no encontrado para el pedido del webhook',
+      );
     }
 
     return this.prisma.$transaction(async (tx) => {
-      await tx.payment.update({
-        where: { id: payment.id },
-        data: {
-          status: nextStatus,
-          provider: MOCKPAY_PROVIDER,
-          reference: transactionId,
-          rawPayload: raw as unknown as Prisma.InputJsonValue,
-          paidAt: approved ? new Date() : null,
-        },
+      const locked = await lockSale(tx, sale.id);
+      if (!locked) {
+        throw new NotFoundException('Pedido no encontrado');
+      }
+
+      const current = await tx.sale.findUniqueOrThrow({
+        where: { id: sale.id },
+        include: { items: true, payments: true },
       });
 
-      let saleStatus = sale.status;
+      const currentPayment =
+        current.payments.find((item) => item.id === payment.id) ??
+        current.payments[0];
 
-      if (approved && sale.status === SaleStatus.PENDING_PAYMENT) {
-        for (const item of sale.items) {
-          const rows = await tx.$queryRaw<Array<{ stock: number }>>`
-            UPDATE "products"
-            SET "stock" = "stock" - ${item.quantity}
-            WHERE "id" = ${item.productId}
-              AND "is_active" = true
-              AND "stock" >= ${item.quantity}
-            RETURNING "stock"
-          `;
+      if (!currentPayment) {
+        throw new NotFoundException(
+          'Pago no encontrado para el pedido del webhook',
+        );
+      }
 
-          if (rows.length === 0) {
+      if (current.status !== SaleStatus.PENDING_PAYMENT) {
+        return {
+          received: true,
+          duplicated:
+            current.status === SaleStatus.PAID &&
+            currentPayment.status === PaymentStatus.APPROVED,
+          ignored: current.status !== SaleStatus.PAID,
+          orderCode: current.code,
+          paymentStatus: currentPayment.status,
+          saleStatus: current.status,
+        };
+      }
+
+      const nextPaymentStatus = input.approved
+        ? PaymentStatus.APPROVED
+        : PaymentStatus.REJECTED;
+
+      if (input.approved) {
+        const productIds = new Set<string>();
+
+        for (const item of current.items) {
+          const change = await deductVariantStock(
+            tx,
+            item.variantId,
+            item.quantity,
+          );
+
+          if (!change) {
             throw new ConflictException(
-              `Stock insuficiente para ${item.productName} al confirmar el pago`,
+              `Stock insuficiente para ${item.productName}${
+                item.size || item.color
+                  ? ` (${[item.color, item.size].filter(Boolean).join(', ')})`
+                  : ''
+              } al confirmar el pago`,
             );
           }
 
-          const stockAfter = rows[0].stock;
+          productIds.add(item.productId);
 
           await tx.inventoryMovement.create({
             data: {
               productId: item.productId,
-              userId: sale.customerId,
-              saleId: sale.id,
+              variantId: item.variantId,
+              userId: current.customerId,
+              saleId: current.id,
               type: InventoryMovementType.SALE,
               quantity: -item.quantity,
-              stockBefore: stockAfter + item.quantity,
-              stockAfter,
+              stockBefore: change.stockBefore,
+              stockAfter: change.stockAfter,
               unitCost: item.unitCost,
-              reference: sale.code,
-              note: 'Venta online pagada con MockPay',
+              reference: current.code,
+              note: 'Venta online pagada con MockPay (sandbox)',
             },
           });
         }
 
-        const updated = await tx.sale.update({
-          where: { id: sale.id },
+        for (const productId of productIds) {
+          await syncProductStock(tx, productId);
+        }
+      }
+
+      await tx.payment.update({
+        where: { id: currentPayment.id },
+        data: {
+          status: nextPaymentStatus,
+          provider: MOCKPAY_PROVIDER,
+          reference: input.transactionId,
+          currency: 'USD',
+          originalAmount: current.total,
+          originalCurrency: current.currency,
+          exchangeRate: current.exchangeRate,
+          rawPayload: input.raw as Prisma.InputJsonValue,
+          paidAt: input.approved ? new Date() : null,
+        },
+      });
+
+      if (input.approved) {
+        await tx.sale.update({
+          where: { id: current.id },
           data: { status: SaleStatus.PAID },
         });
 
-        saleStatus = updated.status;
+        await recordStatusEvent(tx, {
+          saleId: current.id,
+          fromStatus: SaleStatus.PENDING_PAYMENT,
+          toStatus: SaleStatus.PAID,
+          userId: current.customerId,
+          note: 'Pago confirmado con MockPay (sandbox)',
+        });
       }
 
       return {
         received: true,
         duplicated: false,
-        orderCode: sale.code,
-        paymentStatus: nextStatus,
-        saleStatus,
+        ignored: false,
+        orderCode: current.code,
+        paymentStatus: nextPaymentStatus,
+        saleStatus: input.approved
+          ? SaleStatus.PAID
+          : SaleStatus.PENDING_PAYMENT,
       };
     });
   }
@@ -347,7 +433,7 @@ export class PaymentsService {
       where.method = query.method;
     }
     if (query.from || query.to) {
-      where.paidAt = {
+      where.createdAt = {
         ...(query.from ? { gte: new Date(query.from) } : {}),
         ...(query.to ? { lte: new Date(query.to) } : {}),
       };
@@ -356,7 +442,18 @@ export class PaymentsService {
     const [items, total] = await this.prisma.$transaction([
       this.prisma.payment.findMany({
         where,
-        include: { sale: { select: { id: true, code: true, total: true, channel: true } } },
+        include: {
+          sale: {
+            select: {
+              id: true,
+              code: true,
+              total: true,
+              currency: true,
+              channel: true,
+              status: true,
+            },
+          },
+        },
         orderBy: { createdAt: 'desc' },
         skip: query.skip,
         take: query.limit,
@@ -375,7 +472,20 @@ export class PaymentsService {
     };
   }
 
-  async findBySale(saleId: string) {
+  async findBySale(saleId: string, user: AuthenticatedUser) {
+    const sale = await this.prisma.sale.findUnique({
+      where: { id: saleId },
+      select: { id: true, customerId: true },
+    });
+
+    if (!sale) {
+      throw new NotFoundException('Venta no encontrada');
+    }
+
+    if (user.role === Role.CUSTOMER && sale.customerId !== user.id) {
+      throw new ForbiddenException('El pedido pertenece a otro cliente');
+    }
+
     return this.prisma.payment.findMany({
       where: { saleId },
       orderBy: { createdAt: 'desc' },

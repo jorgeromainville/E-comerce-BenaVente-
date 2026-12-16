@@ -1,16 +1,20 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
 import { IsDateString, IsEnum, IsOptional, IsString, MaxLength } from 'class-validator';
-import {
-  InventoryMovementType,
-} from '../../generated/prisma/client.js';
+import { InventoryMovementType } from '../../generated/prisma/client.js';
 import { PaginationQueryDto } from '../../common/dto/pagination-query.dto.js';
 
 export class QueryInventoryMovementsDto extends PaginationQueryDto {
-  @ApiPropertyOptional({ example: 'clx123abc...', maxLength: 30 })
+  @ApiPropertyOptional({ example: 'clx123abc...', maxLength: 40 })
   @IsOptional()
   @IsString()
-  @MaxLength(30)
+  @MaxLength(40)
   productId?: string;
+
+  @ApiPropertyOptional({ example: 'clx123abc...', maxLength: 40 })
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  variantId?: string;
 
   @ApiPropertyOptional({ enum: InventoryMovementType })
   @IsOptional()

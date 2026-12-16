@@ -10,23 +10,42 @@ import {
   Max,
   MaxLength,
   Min,
-  ValidateIf,
+  NotEquals,
 } from 'class-validator';
 import { InventoryMovementType } from '../../generated/prisma/client.js';
 
+const MANUAL_ADJUST_TYPES = [
+  InventoryMovementType.PURCHASE,
+  InventoryMovementType.ADJUSTMENT,
+  InventoryMovementType.RETURN,
+];
+
 export class AdjustInventoryDto {
-  @ApiProperty({ enum: [InventoryMovementType.PURCHASE, InventoryMovementType.ADJUSTMENT, InventoryMovementType.RETURN] })
-  @IsEnum([InventoryMovementType.PURCHASE, InventoryMovementType.ADJUSTMENT, InventoryMovementType.RETURN])
+  @ApiProperty({ example: 'clx123abc...', description: 'ID de la variante' })
+  @IsString()
+  @IsNotEmpty()
+  @MaxLength(40)
+  variantId!: string;
+
+  @ApiProperty({ enum: MANUAL_ADJUST_TYPES })
+  @IsEnum(MANUAL_ADJUST_TYPES)
   type!: InventoryMovementType;
 
-  @ApiProperty({ example: 10, minimum: 1, maximum: 99999 })
+  @ApiProperty({
+    example: 10,
+    minimum: -99999,
+    maximum: 99999,
+    description:
+      'Cantidad firmada: positiva para compras/devoluciones; en ajustes puede ser negativa',
+  })
   @Type(() => Number)
   @IsInt()
-  @Min(1)
+  @NotEquals(0)
+  @Min(-99999)
   @Max(99999)
   quantity!: number;
 
-  @ApiPropertyOptional({ example: 5.5, minimum: 0 })
+  @ApiPropertyOptional({ example: 32, minimum: 0, description: 'Costo unitario en soles' })
   @IsOptional()
   @Type(() => Number)
   @IsNumber({ maxDecimalPlaces: 2 })
