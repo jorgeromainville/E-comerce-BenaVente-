@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 1000" width="800" height="1000">
+  <defs>
+  <linearGradient id="c2-paper" x1="0" y1="0" x2="0.7" y2="1">
+    <stop offset="0" stop-color="#F5F0E7"/>
+    <stop offset="1" stop-color="#E6DCCB"/>
+  </linearGradient>
+  <linearGradient id="c2-cloth" x1="0.1" y1="0" x2="0.9" y2="1">
+    <stop offset="0" stop-color="#5a7593"/>
+    <stop offset="0.45" stop-color="#3B5B7E"/>
+    <stop offset="1" stop-color="#334e6c"/>
+  </linearGradient>
+  <linearGradient id="c2-cloth-soft" x1="0" y1="0" x2="0.6" y2="1">
+    <stop offset="0" stop-color="#567290"/>
+    <stop offset="1" stop-color="#375676"/>
+  </linearGradient>
+  <filter id="c2-blur" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="16"/></filter>
+  <filter id="c2-blur6" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="7"/></filter>
+  <filter id="c2-blur2" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="2.5"/></filter>
+</defs>
+  
+  <rect width="800" height="1000" fill="url(#c2-paper)"/>
+  <path d="M 166 862 L 166 478 A 234 234 0 0 1 634 478 L 634 862 Z" fill="#FBF8F2" opacity="0.72"/>
+  <circle cx="634" cy="196" r="34" fill="#1F3CFF" opacity="0.9"/>
+  <rect x="56" y="902" width="52" height="5" rx="2.5" fill="#1F3CFF" opacity="0.9"/>
+  <rect x="116" y="902" width="16" height="5" rx="2.5" fill="#3A2C16" opacity="0.35"/>
+  <ellipse cx="400" cy="862" rx="236" ry="24" fill="#3A2C16" opacity="0.16" filter="url(#c2-blur)"/>
+  <g>
+    <!-- sleeves -->
+    <path d="M 240 272 L 146 682 Q 178 702 216 700 L 268 400 Z" fill="url(#c2-cloth)"/>
+    <path d="M 560 272 L 654 682 Q 622 702 584 700 L 532 400 Z" fill="url(#c2-cloth)"/>
+    <!-- body -->
+    <path d="M 240 272 Q 300 250 334 238 L 384 256 L 400 268 L 416 256 L 466 238 Q 500 250 560 272 L 532 400 Q 540 600 538 802 Q 400 828 262 802 Q 260 600 268 400 Z" fill="url(#c2-cloth)"/>
+    <!-- shading -->
+    <path d="M 280 410 Q 292 590 278 792" fill="none" stroke="#223549" stroke-width="18" stroke-linecap="round" opacity="0.36" filter="url(#c2-blur6)"/>
+    <path d="M 520 410 Q 508 590 522 792" fill="none" stroke="#223549" stroke-width="16" stroke-linecap="round" opacity="0.3" filter="url(#c2-blur6)"/>
+    <path d="M 338 330 Q 324 560 336 750" fill="none" stroke="#ffffff" stroke-width="26" stroke-linecap="round" opacity="0.13" filter="url(#c2-blur)"/>
+    <!-- denim wash texture -->
+    <path d="M 300 440 Q 330 520 310 640" fill="none" stroke="#ffffff" stroke-width="16" stroke-linecap="round" opacity="0.08" filter="url(#c2-blur)"/>
+    <path d="M 480 500 Q 470 600 486 700" fill="none" stroke="#ffffff" stroke-width="14" stroke-linecap="round" opacity="0.07" filter="url(#c2-blur)"/>
+    <!-- yoke seams -->
+    <path d="M 262 330 Q 400 356 538 330" fill="none" stroke="#E0A45C" stroke-width="2" stroke-dasharray="6 5" opacity="0.75"/>
+    <path d="M 268 400 Q 400 430 532 400" fill="none" stroke="#223549" stroke-width="2" opacity="0.5"/>
+    <!-- center placket -->
+    <rect x="386" y="262" width="28" height="548" fill="url(#c2-cloth-soft)" stroke="#223549" stroke-width="1.5" stroke-opacity="0.5"/>
+    <line x1="394" y1="268" x2="394" y2="806" stroke="#E0A45C" stroke-width="2" stroke-dasharray="6 5" opacity="0.8"/>
+    <line x1="406" y1="268" x2="406" y2="806" stroke="#E0A45C" stroke-width="2" stroke-dasharray="6 5" opacity="0.8"/>
+    <circle cx="400" cy="330" r="6.5" fill="#8094ab" stroke="#223549" stroke-width="1.8"/><circle cx="400" cy="330" r="2" fill="#223549"/><circle cx="400" cy="408" r="6.5" fill="#8094ab" stroke="#223549" stroke-width="1.8"/><circle cx="400" cy="408" r="2" fill="#223549"/><circle cx="400" cy="486" r="6.5" fill="#8094ab" stroke="#223549" stroke-width="1.8"/><circle cx="400" cy="486" r="2" fill="#223549"/><circle cx="400" cy="564" r="6.5" fill="#8094ab" stroke="#223549" stroke-width="1.8"/><circle cx="400" cy="564" r="2" fill="#223549"/><circle cx="400" cy="642" r="6.5" fill="#8094ab" stroke="#223549" stroke-width="1.8"/><circle cx="400" cy="642" r="2" fill="#223549"/><circle cx="400" cy="720" r="6.5" fill="#8094ab" stroke="#223549" stroke-width="1.8"/><circle cx="400" cy="720" r="2" fill="#223549"/>
+    <!-- chest flap pockets -->
+    <g>
+      <rect x="286" y="440" width="86" height="86" rx="4" fill="#416082" stroke="#223549" stroke-width="2" stroke-opacity="0.6"/>
+      <path d="M 286 440 H 372 V 472 L 329 488 L 286 472 Z" fill="#4f6b8b" stroke="#223549" stroke-width="2" stroke-opacity="0.6"/>
+      <circle cx="329" cy="470" r="5.5" fill="#8094ab" stroke="#223549" stroke-width="1.5"/>
+      <path d="M 292 480 V 518 H 366 V 480" fill="none" stroke="#E0A45C" stroke-width="1.8" stroke-dasharray="5 5" opacity="0.75"/>
+    </g>
+    <g>
+      <rect x="428" y="440" width="86" height="86" rx="4" fill="#416082" stroke="#223549" stroke-width="2" stroke-opacity="0.6"/>
+      <path d="M 428 440 H 514 V 472 L 471 488 L 428 472 Z" fill="#4f6b8b" stroke="#223549" stroke-width="2" stroke-opacity="0.6"/>
+      <circle cx="471" cy="470" r="5.5" fill="#8094ab" stroke="#223549" stroke-width="1.5"/>
+      <path d="M 434 480 V 518 H 508 V 480" fill="none" stroke="#E0A45C" stroke-width="1.8" stroke-dasharray="5 5" opacity="0.75"/>
+    </g>
+    <!-- side seams / hem -->
+    <path d="M 272 600 Q 400 626 528 600" fill="none" stroke="#223549" stroke-width="2" opacity="0.4"/>
+    <path d="M 262 788 Q 400 812 538 788" fill="none" stroke="#E0A45C" stroke-width="2.2" stroke-dasharray="6 5" opacity="0.8"/>
+    <!-- collar -->
+    <path d="M 334 238 L 310 292 L 372 322 L 398 272 Z" fill="#536f8d" stroke="#223549" stroke-width="2" stroke-linejoin="round"/>
+    <path d="M 466 238 L 490 292 L 428 322 L 402 272 Z" fill="#536f8d" stroke="#223549" stroke-width="2" stroke-linejoin="round"/>
+    <path d="M 336 240 Q 400 220 464 240 L 468 254 Q 400 236 332 254 Z" fill="#2c445f"/>
+    <!-- cuff seams -->
+    <path d="M 158 656 Q 186 674 214 676" fill="none" stroke="#E0A45C" stroke-width="2" stroke-dasharray="6 5" opacity="0.75"/>
+    <path d="M 642 656 Q 614 674 586 676" fill="none" stroke="#E0A45C" stroke-width="2" stroke-dasharray="6 5" opacity="0.75"/>
+    <circle cx="202" cy="672" r="5" fill="#8094ab" stroke="#223549" stroke-width="1.5"/>
+    <circle cx="598" cy="672" r="5" fill="#8094ab" stroke="#223549" stroke-width="1.5"/>
+    <g>
+    <rect x="520" y="742" width="20" height="34" rx="3" fill="#1F3CFF"/>
+    <path d="M 526 751 v 16 M 526 751 h 6 a 4 4 0 0 1 0 8 h -6 M 526 759 h 7 a 4 4 0 0 1 0 8 h -7" fill="none" stroke="#F5F0E7" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+  </g>
+  </g>
+</svg>
