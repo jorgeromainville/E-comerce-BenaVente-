@@ -36,13 +36,14 @@ Objetivo: confirmar NestJS + Prisma 7 + Neon + MockPay + CORS funcionando en una
 - [x] Endpoints POS reutilizados y corregidos para trabajar por variante y en PEN/USD.
 - [x] Tests vitest verdes para totales/moneda, stock, transiciones y permisos (18/18 OK); `pnpm build` verde (OK); smoke test local y en producción 23/23 OK; API desplegada en `https://benavente-api.vercel.app` contra Neon limpio (reset + migración + seed).
 
-## Fase 3 — Marca y assets de BenaVente
-- [ ] Tokens de diseño (hueso, tinta, cobalto; Bricolage Grotesque + DM Sans) y componentes base.
-- [ ] Generar con `dreamina-canvas-cli`: 12 fotos de producto (fondo limpio, consistentes), 1 hero de campaña, 1 imagen editorial "nosotros" y favicon/OG.
-- [ ] Optimizar a WebP en `web/public/images/` y registrar créditos/alt.
-- [ ] Definir microcopy de marca (español, tono cercano y peruano, sin inventar datos falsos).
+## Fase 3 — Marca y assets de BenaVente (completada)
+- [x] Tokens de diseño (hueso, tinta, cobalto; Bricolage Grotesque + DM Sans) en `web/src/index.css` (colores, fuentes, foco visible, reduced motion); los componentes base se construyen en Fase 4.
+- [x] Assets de marca: 12 ilustraciones de producto, hero de campaña (azotea limeña), editorial del taller, OG 1200×630 y favicon/iconos. Dreamina estaba sin créditos y el generador de imágenes integrado falló («Invalid credential», también con Seedream 5.5), así que se hicieron ilustraciones SVG propias con `design/generate-products.mjs` y `design/generate-campaign.mjs` (plan B acordado con el usuario).
+- [x] Optimizar a WebP/PNG en `web/public/images/` (productos 800×1000, hero 1920×1080, editorial 1600×1067, OG 1200×630) y registrar créditos/alt en `design/README.md`; fuentes OFL en `design/fonts/` y SVG fuente en `design/svg/`.
+- [x] Microcopy de marca en `design/MARCA.md` (español de Perú, tono cercano, sin inventar datos; MockPay marcado como pago de prueba). Metadatos OG/Twitter, favicon y manifest en `web/index.html` y `web/public/site.webmanifest`.
 
 ## Fase 4 — Tienda web pública
+- [ ] Componentes base de UI (botones, inputs, badges, cards, drawer, modal, toasts) con tokens de marca y estados de foco.
 - [ ] Shell: header con logo, navegación, buscador, selector de moneda `S/ | US$` y carrito; footer; rutas con React Router; layout responsive 375–1440.
 - [ ] Inicio editorial: hero de campaña, categorías, destacados, beneficios y CTA a catálogo.
 - [ ] Catálogo `/tienda`: filtros por categoría/talla/precio, búsqueda, orden y paginación; estados vacío/carga/error.
