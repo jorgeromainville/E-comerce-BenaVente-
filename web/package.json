@@ -9,7 +9,7 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "test": "node --test"
+    "test": "node --test src/logic/*.test.ts"
   },
   "dependencies": {
     "react": "^18.3.1",

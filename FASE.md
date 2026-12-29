@@ -42,18 +42,18 @@ Objetivo: confirmar NestJS + Prisma 7 + Neon + MockPay + CORS funcionando en una
 - [x] Optimizar a WebP/PNG en `web/public/images/` (productos 800×1000, hero 1920×1080, editorial 1600×1067, OG 1200×630) y registrar créditos/alt en `design/README.md`; fuentes OFL en `design/fonts/` y SVG fuente en `design/svg/`.
 - [x] Microcopy de marca en `design/MARCA.md` (español de Perú, tono cercano, sin inventar datos; MockPay marcado como pago de prueba). Metadatos OG/Twitter, favicon y manifest en `web/index.html` y `web/public/site.webmanifest`.
 
-## Fase 4 — Tienda web pública
-- [ ] Componentes base de UI (botones, inputs, badges, cards, drawer, modal, toasts) con tokens de marca y estados de foco.
-- [ ] Shell: header con logo, navegación, buscador, selector de moneda `S/ | US$` y carrito; footer; rutas con React Router; layout responsive 375–1440.
-- [ ] Inicio editorial: hero de campaña, categorías, destacados, beneficios y CTA a catálogo.
-- [ ] Catálogo `/tienda`: filtros por categoría/talla/precio, búsqueda, orden y paginación; estados vacío/carga/error.
-- [ ] Ficha de producto: galería, selector color/talla con stock real, precio en ambas monedas, cantidad, agregar al carrito, relacionados y JSON-LD `Product`.
-- [ ] Carrito lateral y página: cambiar cantidades, eliminar, resumen con envío y totales en ambas monedas; persistencia de invitado.
-- [ ] Auth: registro, login, refresh, logout; página `/login` con recuadro «Accesos de prueba»; fusión de carrito.
-- [ ] Checkout: recojo/delivery, direcciones guardadas, creación de pedido, pago MockPay (abrir checkout + polling + confirmación sandbox), página de gracias.
-- [ ] Cuenta: perfil, direcciones y «Mis pedidos» con detalle, línea de tiempo y cancelación cuando corresponda.
-- [ ] SEO por página, JSON-LD, `sitemap.xml`/`robots.txt`, accesibilidad AA y estados de foco.
-- [ ] Lógica pura en `web/src/logic/` (dinero, totales de carrito/envío, variantes, validaciones, estados) con tests `node --test`.
+## Fase 4 — Tienda web pública (completada)
+- [x] Componentes base de UI (botones, inputs, badges, cards, drawer, modal, toasts) con tokens de marca y estados de foco.
+- [x] Shell: header con logo, navegación, buscador, selector de moneda `S/ | US$` y carrito; footer; rutas con React Router; layout responsive 375–768–1440 (sin overflow horizontal; corregido toggle de moneda oculto en móvil y logo compacto).
+- [x] Inicio editorial: hero de campaña, categorías, destacados, beneficios y CTA a catálogo.
+- [x] Catálogo `/tienda`: filtros por categoría/talla/precio, búsqueda, orden y paginación; estados vacío/carga/error; panel de filtros móvil.
+- [x] Ficha de producto: galería, selector color/talla con stock real, precio en ambas monedas, cantidad, agregar al carrito, relacionados y JSON-LD `Product`.
+- [x] Carrito lateral y página: cambiar cantidades, eliminar, resumen con envío y totales en ambas monedas; persistencia de invitado.
+- [x] Auth: registro, login, refresh, logout; página `/login` con recuadro «Accesos de prueba»; fusión de carrito.
+- [x] Checkout: recojo/delivery, direcciones guardadas, creación de pedido, pago MockPay (abrir checkout + polling + confirmación sandbox), página de gracias. Verificado E2E: pedido `ORD-MY7N2C1D-609` pagado (stock 16→14) y pedido pickup `ORD-MY93ZI03-951` cancelado con reposición de stock (18→17→18).
+- [x] Cuenta: perfil, direcciones y «Mis pedidos» con detalle, línea de tiempo y cancelación cuando corresponda. CRUD de direcciones y filtros/paginación verificados.
+- [x] SEO por página, JSON-LD, `sitemap.xml`/`robots.txt`, accesibilidad AA y estados de foco; 404 propia.
+- [x] Lógica pura en `web/src/logic/` (dinero, totales de carrito/envío, variantes, validaciones, estados) con tests `node --test` (39/39 OK); `tsc --noEmit` y `vite build` verdes; E2E en navegador 1440/768/375 con 0 errores de consola y 0 overflow.
 
 ## Fase 5 — Panel administrativo y POS
 - [ ] Layout `/admin` protegido por rol con navegación filtrada según permisos.

@@ -3,7 +3,7 @@
 Reglas para agentes que trabajen en este repositorio. BenaVente es una tienda de ropa peruana **funcional** (no una demo guiada): catálogo, carrito, cuenta, checkout con MockPay sandbox, pedidos y panel administrativo con POS e inventario.
 
 - Repo: `github.com/jorgeromainville/E-comerce-BenaVente-` (público, rama `main`).
-- Producción: `https://benavente.vercel.app` (web) y `https://benavente-api.vercel.app` (API).
+- Producción: `https://benavente-pe.vercel.app` (web) y `https://benavente-api.vercel.app` (API). `benavente.vercel.app` es de otra cuenta.
 - El repo original `POS-E-commerce` y su API en Render son **intocables**.
 
 ## Inicio y cierre de tarea

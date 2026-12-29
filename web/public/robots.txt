@@ -1,0 +1,9 @@
+User-agent: *
+Allow: /
+Disallow: /carrito
+Disallow: /checkout
+Disallow: /cuenta
+Disallow: /login
+Disallow: /registro
+
+Sitemap: https://benavente-pe.vercel.app/sitemap.xml
