@@ -72,19 +72,19 @@ export function AccountOverviewPage() {
 
   const stats: Array<{ label: string; value: string; icon: IconName; to: string }> = [
     {
-      label: 'Pedidos en total',
+      label: orders?.meta.total === 1 ? 'Pedido en total' : 'Pedidos en total',
       value: orders ? String(orders.meta.total) : '—',
       icon: 'package',
       to: '/cuenta/pedidos',
     },
     {
-      label: 'Pedidos pagados',
+      label: data?.paidCount === 1 ? 'Pedido pagado' : 'Pedidos pagados',
       value: data && data.paidCount !== null ? String(data.paidCount) : '—',
       icon: 'card',
       to: '/cuenta/pedidos?estado=PAID',
     },
     {
-      label: 'Direcciones guardadas',
+      label: data?.addresses.length === 1 ? 'Dirección guardada' : 'Direcciones guardadas',
       value: data ? String(data.addresses.length) : '—',
       icon: 'mapPin',
       to: '/cuenta/direcciones',
@@ -100,7 +100,7 @@ export function AccountOverviewPage() {
         </h2>
         <p className="mt-2 max-w-2xl text-sm leading-relaxed text-tinta/70">
           {staff
-            ? `Tu cuenta tiene el rol ${roleLabel(user.role)}. El panel de gestión de la tienda se habilitará en la siguiente fase; por ahora puedes revisar tus direcciones y tu perfil.`
+            ? `Tu cuenta tiene el rol ${roleLabel(user.role)}. Gestiona pedidos, productos, inventario y ventas desde el panel de la tienda.`
             : 'Desde aquí puedes revisar tus pedidos, seguir su estado y administrar tus direcciones de entrega.'}
         </p>
 

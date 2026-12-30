@@ -33,7 +33,15 @@ export type IconName =
   | 'sparkles'
   | 'clock'
   | 'refresh'
-  | 'lock';
+  | 'lock'
+  | 'grid'
+  | 'tag'
+  | 'box'
+  | 'users'
+  | 'settings'
+  | 'receipt'
+  | 'edit'
+  | 'banknote';
 
 const PATHS: Record<IconName, ReactNode> = {
   search: (
@@ -194,6 +202,58 @@ const PATHS: Record<IconName, ReactNode> = {
     <>
       <rect x="5" y="10" width="14" height="10" rx="2.5" />
       <path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v2.5" />
+    </>
+  ),
+  grid: (
+    <>
+      <rect x="4" y="4" width="7" height="7" rx="1.8" />
+      <rect x="13" y="4" width="7" height="7" rx="1.8" />
+      <rect x="4" y="13" width="7" height="7" rx="1.8" />
+      <rect x="13" y="13" width="7" height="7" rx="1.8" />
+    </>
+  ),
+  tag: (
+    <>
+      <path d="M3.5 12.2 12 3.7h7.3v7.3l-8.5 8.5a1.5 1.5 0 0 1-2.1 0l-5.2-5.2a1.5 1.5 0 0 1 0-2.1Z" />
+      <circle cx="15.5" cy="8.5" r="1.2" />
+    </>
+  ),
+  box: (
+    <>
+      <path d="M4 8.5 12 4l8 4.5v7L12 20l-8-4.5v-7Z" />
+      <path d="m4 8.5 8 4.5 8-4.5M12 13v7M8 6.2l8 4.6" />
+    </>
+  ),
+  users: (
+    <>
+      <circle cx="9" cy="8" r="3.2" />
+      <path d="M3 20a6 6 0 0 1 12 0" />
+      <path d="M16 5.2a3.2 3.2 0 0 1 0 5.9M17 14.4a5.6 5.6 0 0 1 4 5.6" />
+    </>
+  ),
+  settings: (
+    <>
+      <circle cx="12" cy="12" r="3" />
+      <path d="M12 3v2.2M12 18.8V21M4.2 7.5l1.9 1.1M17.9 15.4l1.9 1.1M4.2 16.5l1.9-1.1M17.9 8.6l1.9-1.1" />
+    </>
+  ),
+  receipt: (
+    <>
+      <path d="M6 3h12v18l-2.2-1.4L13.6 21 12 19.6 10.4 21l-2.2-1.4L6 21V3Z" />
+      <path d="M9 8h6M9 12h6M9 16h4" />
+    </>
+  ),
+  edit: (
+    <>
+      <path d="M4 20h4.2L19 9.2 14.8 5 4 15.8V20Z" />
+      <path d="m13 6.8 4.2 4.2" />
+    </>
+  ),
+  banknote: (
+    <>
+      <rect x="3" y="6" width="18" height="12" rx="2.5" />
+      <circle cx="12" cy="12" r="2.6" />
+      <path d="M6.5 9.5v.01M17.5 14.5v.01" />
     </>
   ),
 };

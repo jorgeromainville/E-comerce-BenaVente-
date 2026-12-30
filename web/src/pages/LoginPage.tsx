@@ -8,6 +8,7 @@ import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import { useSeo } from '../hooks/useSeo';
 import { errorMessage, isApiError } from '../lib/api';
+import { isStaffRole } from '../logic/order.ts';
 import {
   hasErrors,
   sanitizeRedirect,
@@ -26,7 +27,9 @@ const TEAM_ACCOUNTS = [
 
 export function LoginPage() {
   const [searchParams] = useSearchParams();
-  const redirect = sanitizeRedirect(searchParams.get('redirect'));
+  const rawRedirect = searchParams.get('redirect');
+  const safeRedirect = rawRedirect ? sanitizeRedirect(rawRedirect, '') : '';
+  const redirect = safeRedirect || '/cuenta';
   const { user, login } = useAuth();
   const toast = useToast();
   const navigate = useNavigate();
@@ -45,8 +48,13 @@ export function LoginPage() {
     noindex: true,
   });
 
+  function destinationFor(role: string): string {
+    if (safeRedirect) return safeRedirect;
+    return isStaffRole(role) ? '/admin' : '/cuenta';
+  }
+
   if (user) {
-    return <Navigate to={redirect} replace />;
+    return <Navigate to={destinationFor(user.role)} replace />;
   }
 
   const registerHref =
@@ -63,7 +71,7 @@ export function LoginPage() {
         );
       }
       toast.success(`Hola de nuevo, ${result.user.fullName.split(' ')[0]}.`);
-      navigate(redirect, { replace: true });
+      navigate(destinationFor(result.user.role), { replace: true });
     } catch (err) {
       if (isApiError(err) && (err.statusCode === 401 || err.statusCode === 400)) {
         setFormError('Correo o contraseña incorrectos. Revisa tus datos e inténtalo otra vez.');
@@ -155,7 +163,7 @@ export function LoginPage() {
 
           <p className="flex items-start gap-1.5 text-xs leading-relaxed text-tinta/55">
             <Icon name="info" size={14} className="mt-0.5 shrink-0" />
-            Recuperar contraseña no está disponible en la demo.
+            ¿Olvidaste tu contraseña? Pide el restablecimiento al equipo de la tienda.
           </p>
 
           <Button type="submit" size="lg" fullWidth loading={submitting}>
@@ -184,7 +192,7 @@ export function LoginPage() {
               Accesos de prueba
             </h2>
             <p className="mt-0.5 text-xs leading-relaxed text-tinta/65">
-              Solo para evaluar la demo de la tienda.
+              Cuentas listas para explorar la tienda y el panel de gestión.
             </p>
           </div>
         </div>
@@ -225,7 +233,7 @@ export function LoginPage() {
             ))}
           </ul>
           <p className="mt-2 text-[11px] leading-relaxed text-tinta/55">
-            Se usarán en el panel de gestión de la tienda.
+            Entran directo al panel de gestión con su rol.
           </p>
         </details>
       </section>

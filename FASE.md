@@ -55,15 +55,17 @@ Objetivo: confirmar NestJS + Prisma 7 + Neon + MockPay + CORS funcionando en una
 - [x] SEO por página, JSON-LD, `sitemap.xml`/`robots.txt`, accesibilidad AA y estados de foco; 404 propia.
 - [x] Lógica pura en `web/src/logic/` (dinero, totales de carrito/envío, variantes, validaciones, estados) con tests `node --test` (39/39 OK); `tsc --noEmit` y `vite build` verdes; E2E en navegador 1440/768/375 con 0 errores de consola y 0 overflow.
 
-## Fase 5 — Panel administrativo y POS
-- [ ] Layout `/admin` protegido por rol con navegación filtrada según permisos.
-- [ ] Dashboard: KPIs de ventas, pedidos pendientes, stock bajo y últimos pedidos.
-- [ ] Pedidos: tabla con filtros, detalle, línea de tiempo y acciones por rol (`PREPARING`, `SHIPPED`, `DELIVERED`, `COMPLETED`, cancelar).
-- [ ] Productos: CRUD con categorías, imágenes, precios/costos, destacado y matriz de variantes talla/color/SKU/stock.
-- [ ] Inventario: stock bajo, kárdex con filtros y ajustes de stock por variante.
-- [ ] POS: abrir/cerrar caja, búsqueda de productos, ticket, venta en efectivo/tarjeta/transferencia con vuelto, descuento de stock y últimas ventas.
-- [ ] Ajustes (solo admin): tipo de cambio, costo de envío, umbral de envío gratis, IGV y datos de tienda.
-- [ ] Permisos verificados por rol: admin, vendedor (POS/pedidos), almacén (pedidos/inventario), cliente bloqueado en `/admin`.
+## Fase 5 — Panel administrativo y POS (completada)
+- [x] Layout `/admin` protegido por rol con navegación filtrada según permisos: rutas propias fuera del layout público, `AdminLayout` con header/nav por rol y gate «Sección no disponible para tu rol» + 404 de panel. Login staff sin `redirect` → `/admin`; enlaces «Panel» en Header y «Ir al panel de gestión» en MobileMenu; aviso en `AccountLayout`.
+- [x] Dashboard: KPIs de ventas (soles y dólares), pedidos pendientes, stock bajo, gráfica de 7 días, pedidos por estado y últimos pedidos/ventas.
+- [x] Pedidos: tabla con filtros, detalle, línea de tiempo y acciones por rol (`PREPARING`, `SHIPPED` con código de tracking/recojo, `DELIVERED`, `COMPLETED`, cancelar). Verificado E2E local sobre `ORD-MYAKVBWD-562` (ciclo completo) y `ORD-MYAL1LAP-594` (cancelación con reposición).
+- [x] Productos: CRUD con categorías (gestor de categorías con crear/editar/desactivar/reactivar), imagen, precios/costos, destacado y variantes talla/color/SKU/stock (alta, edición, desactivar/reactivar). Verificado E2E con producto QA: creado, editado, variante añadida, ajuste de stock y desactivado.
+- [x] Inventario: stock bajo, kárdex por producto, movimientos con filtros por tipo/producto y ajuste de stock por variante (compra, ajuste, devolución). Verificado E2E (compra +5 de 7 → 12 y kárdex con nota).
+- [x] POS: caja por terminal (abrir/cerrar, movimientos), búsqueda de productos, ticket con cantidades, venta en efectivo/tarjeta/transferencia con vuelto y «Exacto», descuento de stock y últimas ventas. Verificado E2E: venta `POS-MYAL5505-454` S/ 59.90 (Gorra Cobalto) como vendedor, efectivo esperado 150 → 209.90, depósito/retiro ±10; admin puede vender sobre la caja del vendedor.
+- [x] Ajustes (solo admin): tipo de cambio, costo de envío, umbral de envío gratis, IGV, stock mínimo y datos de tienda con validación y descarte. Verificado E2E (error de tipo de cambio y guardado).
+- [x] Permisos verificados por rol: admin (todo), vendedor (resumen/pedidos/POS), almacén (resumen/pedidos/inventario), cliente bloqueado en `/admin` con «Acceso restringido» y redirección a `/cuenta`; autodesactivación de usuario bloqueada.
+- [x] Lógica pura en `web/src/logic/admin.ts` + `admin.test.ts` (58/58 tests OK con `node --test src/logic/*.test.ts`); API 18/18 vitest; `tsc --noEmit` web/API y builds OK. E2E en navegador (Opera CDP): 1440, 768 y 375 sin overflow horizontal ni errores de consola.
+- [x] Correcciones durante la verificación: `PrismaService` con `transactionOptions` amplios (Neon lento → P2028), `TableShell` con contenedor `relative` (el `sr-only` del `th` expandía la página en móvil), `min-w-0` en la columna del detalle de pedido, plurales y copia de `AccountOverviewPage`, badge de diferencia de caja sin doble signo.
 
 ## Fase 6 — QA, datos demo y despliegue final
 - [ ] Script de reset de datos transaccionales + GitHub Action semanal y disparo manual (secretos en GitHub Actions, nunca en el repo).

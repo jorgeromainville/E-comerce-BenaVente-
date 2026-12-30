@@ -110,9 +110,18 @@ export function AccountLayout() {
             </div>
           ) : (
             <div className="mt-4 hidden rounded-[1.5rem] border border-dashed border-cobalto/30 bg-cobalto/[0.04] p-4 text-xs leading-relaxed text-tinta/70 lg:block">
-              <Icon name="info" size={16} className="mb-1.5 text-cobalto" />
-              Tienes un rol del equipo. El panel de gestión de la tienda llegará en la siguiente
-              fase; aquí puedes revisar tu perfil y tus direcciones.
+              <Icon name="shield" size={16} className="mb-1.5 text-cobalto" />
+              <p className="font-semibold text-tinta">Tienes un rol del equipo</p>
+              <p className="mt-1">
+                Gestiona pedidos, productos, inventario y ventas desde el panel de la tienda.
+              </p>
+              <NavLink
+                to="/admin"
+                className="mt-3 inline-flex items-center gap-1.5 rounded-full bg-tinta px-3.5 py-2 text-xs font-semibold text-hueso transition-colors hover:bg-cobalto"
+              >
+                <Icon name="grid" size={14} />
+                Ir al panel
+              </NavLink>
             </div>
           )}
         </nav>

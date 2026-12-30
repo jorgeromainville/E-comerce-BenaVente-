@@ -9,6 +9,7 @@ import { CurrencyToggle } from '../ui/CurrencyToggle';
 import { Icon } from '../ui/Icon';
 import { Input } from '../ui/Field';
 import { SidePanel } from '../ui/SidePanel';
+import { isStaffRole } from '../../logic/order.ts';
 
 interface MobileMenuProps {
   open: boolean;
@@ -126,6 +127,16 @@ export function MobileMenu({ open, onClose }: MobileMenuProps) {
                   <p className="mt-1 font-display text-lg font-bold text-tinta">{user.fullName}</p>
                   <p className="text-xs text-tinta/60">{user.email}</p>
                 </div>
+                {isStaffRole(user.role) ? (
+                  <Link
+                    to="/admin"
+                    onClick={onClose}
+                    className="flex items-center justify-center gap-2 rounded-full bg-tinta px-4 py-2.5 text-center text-sm font-semibold text-hueso transition-colors hover:bg-cobalto"
+                  >
+                    <Icon name="grid" size={16} />
+                    Ir al panel de gestión
+                  </Link>
+                ) : null}
                 <div className="grid grid-cols-2 gap-2">
                   <Link
                     to="/cuenta"

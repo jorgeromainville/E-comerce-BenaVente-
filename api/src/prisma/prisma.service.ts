@@ -12,6 +12,12 @@ export class PrismaService
       adapter: new PrismaPg({
         connectionString: process.env.DATABASE_URL ?? '',
       }),
+      // Neon puede tardar en despertar en serverless; damos más margen a las
+      // transacciones interactivas que los 2 s / 5 s por defecto de Prisma.
+      transactionOptions: {
+        maxWait: Number(process.env.PRISMA_TX_MAX_WAIT_MS ?? 10_000),
+        timeout: Number(process.env.PRISMA_TX_TIMEOUT_MS ?? 20_000),
+      },
     });
   }
 

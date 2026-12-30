@@ -1,21 +1,43 @@
 import type {
   Address,
   AddressPayload,
+  AdjustInventoryPayload,
+  AdminSettingsResponse,
+  AdminUser,
   AuthSession,
   AuthUser,
   Cart,
+  CashMovement,
+  CashMovementPayload,
+  CashSession,
   Category,
+  CloseCashSessionPayload,
+  CreateCategoryPayload,
   CreateOrderPayload,
+  CreateProductPayload,
+  CreateUserPayload,
+  CreateVariantPayload,
+  DashboardStats,
+  InventoryMovement,
+  KardexResult,
+  LowStockItem,
   MockpayConfirmResult,
   MockpayIntent,
   MergeCartResult,
+  OpenCashSessionPayload,
   Paginated,
+  PosSalePayload,
   Product,
   ProductDetail,
   PublicUser,
   RegisterPayload,
   Sale,
   StoreSettings,
+  UpdateCategoryPayload,
+  UpdateProductPayload,
+  UpdateShipmentPayload,
+  UpdateUserPayload,
+  UpdateVariantPayload,
 } from './types';
 
 export const API_URL = (
@@ -456,5 +478,274 @@ export function createMockpayIntent(saleId: string): Promise<MockpayIntent> {
 export function confirmMockpayPayment(saleId: string): Promise<MockpayConfirmResult> {
   return request<MockpayConfirmResult>(`/payments/mockpay/${encodeURIComponent(saleId)}/confirm`, {
     method: 'POST',
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Panel administrativo: resumen
+// ---------------------------------------------------------------------------
+
+export function getDashboardStats(): Promise<DashboardStats> {
+  return request<DashboardStats>('/dashboard/stats');
+}
+
+// ---------------------------------------------------------------------------
+// Panel: pedidos y envíos
+// ---------------------------------------------------------------------------
+
+export interface AdminOrdersQuery {
+  page?: number;
+  limit?: number;
+  status?: string;
+  deliveryType?: string;
+  search?: string;
+  from?: string;
+  to?: string;
+}
+
+export function getAdminOrders(params: AdminOrdersQuery = {}): Promise<Paginated<Sale>> {
+  return request<Paginated<Sale>>(`/orders${queryString({ ...params })}`);
+}
+
+export function updateShipment(orderId: string, payload: UpdateShipmentPayload): Promise<Sale> {
+  return request<Sale>(`/shipments/order/${encodeURIComponent(orderId)}`, {
+    method: 'PATCH',
+    body: payload,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Panel: productos, variantes y categorías
+// ---------------------------------------------------------------------------
+
+export interface AdminProductsQuery {
+  page?: number;
+  limit?: number;
+  search?: string;
+  categoryId?: string;
+  sort?: string;
+}
+
+export function getAdminProducts(params: AdminProductsQuery = {}): Promise<Paginated<Product>> {
+  return request<Paginated<Product>>(`/products/admin${queryString({ ...params })}`);
+}
+
+export function getAdminProduct(id: string): Promise<Product> {
+  return request<Product>(`/products/admin/${encodeURIComponent(id)}`);
+}
+
+export function createProduct(payload: CreateProductPayload): Promise<Product> {
+  return request<Product>('/products', { method: 'POST', body: payload });
+}
+
+export function updateProduct(id: string, payload: UpdateProductPayload): Promise<Product> {
+  return request<Product>(`/products/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: payload,
+  });
+}
+
+export function deactivateProduct(id: string): Promise<Product> {
+  return request<Product>(`/products/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+export function addProductVariant(
+  productId: string,
+  payload: CreateVariantPayload,
+): Promise<Product> {
+  return request<Product>(`/products/${encodeURIComponent(productId)}/variants`, {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export function updateProductVariant(
+  productId: string,
+  variantId: string,
+  payload: UpdateVariantPayload,
+): Promise<Product> {
+  return request<Product>(
+    `/products/${encodeURIComponent(productId)}/variants/${encodeURIComponent(variantId)}`,
+    { method: 'PATCH', body: payload },
+  );
+}
+
+export function deactivateProductVariant(productId: string, variantId: string): Promise<Product> {
+  return request<Product>(
+    `/products/${encodeURIComponent(productId)}/variants/${encodeURIComponent(variantId)}`,
+    { method: 'DELETE' },
+  );
+}
+
+export function getAllCategories(): Promise<Category[]> {
+  return request<Category[]>('/categories/all');
+}
+
+export function createCategory(payload: CreateCategoryPayload): Promise<Category> {
+  return request<Category>('/categories', { method: 'POST', body: payload });
+}
+
+export function updateCategory(id: string, payload: UpdateCategoryPayload): Promise<Category> {
+  return request<Category>(`/categories/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: payload,
+  });
+}
+
+export function deactivateCategory(id: string): Promise<Category> {
+  return request<Category>(`/categories/${encodeURIComponent(id)}`, { method: 'DELETE' });
+}
+
+// ---------------------------------------------------------------------------
+// Panel: inventario
+// ---------------------------------------------------------------------------
+
+export interface InventoryMovementsQuery {
+  page?: number;
+  limit?: number;
+  productId?: string;
+  variantId?: string;
+  type?: string;
+  from?: string;
+  to?: string;
+}
+
+export function getInventoryMovements(
+  params: InventoryMovementsQuery = {},
+): Promise<Paginated<InventoryMovement>> {
+  return request<Paginated<InventoryMovement>>(`/inventory/movements${queryString({ ...params })}`);
+}
+
+export function getInventoryKardex(
+  productId: string,
+  params: Omit<InventoryMovementsQuery, 'productId'> = {},
+): Promise<KardexResult> {
+  return request<KardexResult>(
+    `/inventory/kardex/${encodeURIComponent(productId)}${queryString({ ...params })}`,
+  );
+}
+
+export function getLowStock(): Promise<LowStockItem[]> {
+  return request<LowStockItem[]>('/inventory/low-stock');
+}
+
+export function adjustInventory(
+  productId: string,
+  payload: AdjustInventoryPayload,
+): Promise<{ product: Product; movement: InventoryMovement }> {
+  return request<{ product: Product; movement: InventoryMovement }>(
+    `/inventory/${encodeURIComponent(productId)}/adjust`,
+    { method: 'POST', body: payload },
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Panel: POS, ventas y caja
+// ---------------------------------------------------------------------------
+
+export interface AdminSalesQuery {
+  page?: number;
+  limit?: number;
+  channel?: string;
+  status?: string;
+  currency?: string;
+  search?: string;
+  from?: string;
+  to?: string;
+}
+
+export function getSales(params: AdminSalesQuery = {}): Promise<Paginated<Sale>> {
+  return request<Paginated<Sale>>(`/sales${queryString({ ...params })}`);
+}
+
+export function getSale(id: string): Promise<Sale> {
+  return request<Sale>(`/sales/${encodeURIComponent(id)}`);
+}
+
+export function createPosSale(payload: PosSalePayload): Promise<Sale> {
+  return request<Sale>('/sales', { method: 'POST', body: payload });
+}
+
+export function getCurrentCashSession(terminalId?: string): Promise<CashSession | null> {
+  return request<CashSession | null>(`/cash-sessions/current${queryString({ terminalId })}`);
+}
+
+export interface CashSessionsQuery {
+  page?: number;
+  limit?: number;
+  status?: string;
+  terminalId?: string;
+}
+
+export function getCashSessions(params: CashSessionsQuery = {}): Promise<Paginated<CashSession>> {
+  return request<Paginated<CashSession>>(`/cash-sessions${queryString({ ...params })}`);
+}
+
+export function openCashSession(payload: OpenCashSessionPayload): Promise<CashSession> {
+  return request<CashSession>('/cash-sessions/open', { method: 'POST', body: payload });
+}
+
+export function closeCashSession(
+  id: string,
+  payload: CloseCashSessionPayload,
+): Promise<CashSession> {
+  return request<CashSession>(`/cash-sessions/${encodeURIComponent(id)}/close`, {
+    method: 'PATCH',
+    body: payload,
+  });
+}
+
+export function addCashMovement(
+  id: string,
+  payload: CashMovementPayload,
+): Promise<CashMovement> {
+  return request<CashMovement>(`/cash-sessions/${encodeURIComponent(id)}/movements`, {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export function getCashMovements(id: string): Promise<CashMovement[]> {
+  return request<CashMovement[]>(`/cash-sessions/${encodeURIComponent(id)}/movements`);
+}
+
+// ---------------------------------------------------------------------------
+// Panel: configuración y usuarios
+// ---------------------------------------------------------------------------
+
+export function getAdminSettings(): Promise<AdminSettingsResponse> {
+  return request<AdminSettingsResponse>('/settings/admin');
+}
+
+export function updateSettings(payload: Partial<StoreSettings>): Promise<AdminSettingsResponse> {
+  return request<AdminSettingsResponse>('/settings', { method: 'PATCH', body: payload });
+}
+
+export interface AdminUsersQuery {
+  page?: number;
+  limit?: number;
+  search?: string;
+  role?: string;
+  isActive?: boolean;
+}
+
+export function getUsers(params: AdminUsersQuery = {}): Promise<Paginated<AdminUser>> {
+  return request<Paginated<AdminUser>>(`/users${queryString({ ...params })}`);
+}
+
+export function createUser(payload: CreateUserPayload): Promise<AdminUser> {
+  return request<AdminUser>('/users', { method: 'POST', body: payload });
+}
+
+export function updateUser(id: string, payload: UpdateUserPayload): Promise<AdminUser> {
+  return request<AdminUser>(`/users/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: payload,
+  });
+}
+
+export function deactivateUser(id: string): Promise<{ id: string; isActive: boolean }> {
+  return request<{ id: string; isActive: boolean }>(`/users/${encodeURIComponent(id)}`, {
+    method: 'DELETE',
   });
 }

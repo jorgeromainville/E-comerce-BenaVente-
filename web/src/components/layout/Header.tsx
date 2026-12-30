@@ -4,6 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useCart } from '../../context/CartContext';
 import { useSettings } from '../../context/SettingsContext';
 import { formatCents, toCents } from '../../logic/money.ts';
+import { isStaffRole } from '../../logic/order.ts';
 import { CurrencyToggle } from '../ui/CurrencyToggle';
 import { Icon } from '../ui/Icon';
 import { Logo } from '../ui/Logo';
@@ -141,6 +142,18 @@ export function Header() {
             <div className="hidden shrink-0 sm:flex">
               <CurrencyToggle currency={currency} onChange={setCurrency} />
             </div>
+
+            {user && isStaffRole(user.role) ? (
+              <Link
+                to="/admin"
+                className="inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full bg-tinta px-3 text-sm font-semibold text-hueso transition-colors hover:bg-cobalto xl:px-3.5"
+                aria-label="Ir al panel de gestión"
+                title="Panel de gestión"
+              >
+                <Icon name="grid" size={17} />
+                <span className="hidden xl:inline">Panel</span>
+              </Link>
+            ) : null}
 
             <Link
               to={user ? '/cuenta' : '/login'}

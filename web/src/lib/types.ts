@@ -1,3 +1,10 @@
+import type {
+  AdjustableMovementType,
+  CashMovementType,
+  InventoryMovementType,
+  ManualCashMovementType,
+  PosPaymentMethod,
+} from '../logic/admin.ts';
 import type { Currency } from '../logic/money.ts';
 import type {
   DeliveryType,
@@ -7,7 +14,19 @@ import type {
   SaleStatus,
 } from '../logic/order.ts';
 
-export type { Currency, DeliveryType, PaymentMethod, PaymentStatus, Role, SaleStatus };
+export type {
+  AdjustableMovementType,
+  CashMovementType,
+  Currency,
+  DeliveryType,
+  InventoryMovementType,
+  ManualCashMovementType,
+  PaymentMethod,
+  PaymentStatus,
+  PosPaymentMethod,
+  Role,
+  SaleStatus,
+};
 
 /** Prisma serializa Decimal como string; algunos mocks podrían devolver número. */
 export type DecimalValue = string | number;
@@ -69,6 +88,7 @@ export interface Product {
   description: string | null;
   price: DecimalValue;
   compareAtPrice: DecimalValue | null;
+  cost?: DecimalValue | null;
   taxRate: DecimalValue;
   stock: number;
   reservedStock: number;
@@ -317,6 +337,7 @@ export interface Sale {
   statusEvents?: SaleStatusEvent[];
   customer?: { id: string; fullName: string; email: string; phone?: string | null } | null;
   cashier?: { id: string; fullName: string; email: string } | null;
+  cashSession?: { id: string; terminalId: string; status: string } | null;
 }
 
 export interface MockpayIntent {
@@ -338,4 +359,247 @@ export interface MockpayConfirmResult {
   orderCode: string;
   paymentStatus: PaymentStatus;
   saleStatus: SaleStatus;
+}
+
+// ---------------------------------------------------------------------------
+// Panel administrativo y POS
+// ---------------------------------------------------------------------------
+
+export interface LowStockItem {
+  variantId: string;
+  productId: string;
+  sku: string;
+  size: string;
+  color: string;
+  stock: number;
+  reservedStock: number;
+  minStock: number;
+  productName: string;
+  productSlug: string;
+  imageUrl: string | null;
+  categoryName: string;
+}
+
+export interface InventoryMovement {
+  id: string;
+  productId: string;
+  variantId: string;
+  userId: string | null;
+  saleId: string | null;
+  type: InventoryMovementType;
+  quantity: number;
+  stockBefore: number;
+  stockAfter: number;
+  unitCost: DecimalValue | null;
+  reference: string | null;
+  note: string | null;
+  createdAt: string;
+  product?: { id: string; sku: string; name: string };
+  variant?: { id: string; size: string; color: string; sku: string };
+  user?: { id: string; fullName: string } | null;
+  sale?: { id: string; code: string } | null;
+}
+
+export interface KardexResult {
+  product: Product;
+  movements: InventoryMovement[];
+  meta: PaginationMeta;
+}
+
+export interface AdjustInventoryPayload {
+  variantId: string;
+  type: AdjustableMovementType;
+  quantity: number;
+  unitCost?: number;
+  note?: string;
+  idempotencyKey?: string;
+}
+
+export interface DashboardKpis {
+  revenueTodayPEN: number;
+  revenueMonthPEN: number;
+  salesTodayCount: number;
+  todayOrdersCount: number;
+  pendingOrders: number;
+  pendingPaymentOrders: number;
+  deliveredOrders: number;
+  lowStockCount: number;
+  activeProducts: number;
+  customersCount: number;
+}
+
+export interface DashboardSale {
+  id: string;
+  code: string;
+  total: DecimalValue;
+  currency: string;
+  status: SaleStatus;
+  createdAt: string;
+  customer?: { fullName: string } | null;
+  cashier?: { fullName: string } | null;
+  items: Array<{ productName: string; quantity: number }>;
+}
+
+export interface DashboardStats {
+  generatedAt: string;
+  kpis: DashboardKpis;
+  ordersByStatus: Record<string, number>;
+  salesByDay: Array<{ date: string; revenuePEN: number; count: number }>;
+  lowStock: LowStockItem[];
+  recentOrders: Sale[];
+  recentSales: DashboardSale[];
+}
+
+export interface UpdateShipmentPayload {
+  status: SaleStatus;
+  trackingCode?: string;
+  notes?: string;
+}
+
+export interface CreateVariantPayload {
+  size: string;
+  color: string;
+  colorHex?: string;
+  sku?: string;
+  stock?: number;
+  minStock?: number;
+}
+
+export interface UpdateVariantPayload {
+  size?: string;
+  color?: string;
+  colorHex?: string | null;
+  sku?: string;
+  minStock?: number;
+  isActive?: boolean;
+}
+
+export interface CreateProductPayload {
+  sku: string;
+  name: string;
+  description?: string | null;
+  price: number;
+  compareAtPrice?: number | null;
+  cost?: number;
+  taxRate?: number;
+  minStock?: number;
+  unit?: string;
+  imageUrl?: string | null;
+  categoryId: string;
+  featured?: boolean;
+  isActive?: boolean;
+  variants: CreateVariantPayload[];
+}
+
+export type UpdateProductPayload = Partial<
+  Omit<CreateProductPayload, 'variants' | 'description' | 'compareAtPrice' | 'imageUrl' | 'cost'>
+> & {
+  description?: string | null;
+  compareAtPrice?: number | null;
+  imageUrl?: string | null;
+  cost?: number | null;
+};
+
+export interface CreateCategoryPayload {
+  name: string;
+  description?: string;
+  isActive?: boolean;
+}
+
+export type UpdateCategoryPayload = Partial<CreateCategoryPayload>;
+
+export interface PosSaleItemPayload {
+  variantId: string;
+  quantity: number;
+  discount?: number;
+}
+
+export interface PosSalePayload {
+  items: PosSaleItemPayload[];
+  paymentMethod: PosPaymentMethod;
+  customerId?: string;
+  terminalId?: string;
+  currency?: Currency;
+  amountReceived?: number;
+  notes?: string;
+  idempotencyKey?: string;
+}
+
+export interface CashSession {
+  id: string;
+  userId: string;
+  terminalId: string;
+  status: 'OPEN' | 'CLOSED';
+  openingAmount: DecimalValue;
+  expectedCash?: number | null;
+  countedCash?: DecimalValue | null;
+  difference?: DecimalValue | null;
+  openingNotes: string | null;
+  closingNotes: string | null;
+  openedAt: string;
+  closedAt: string | null;
+  user?: { id: string; fullName: string; email: string } | null;
+  movements?: CashMovement[];
+}
+
+export interface CashMovement {
+  id: string;
+  cashSessionId: string;
+  userId: string;
+  type: CashMovementType;
+  amount: DecimalValue;
+  description: string | null;
+  createdAt: string;
+}
+
+export interface OpenCashSessionPayload {
+  terminalId?: string;
+  openingAmount: number;
+  openingNotes?: string;
+}
+
+export interface CloseCashSessionPayload {
+  countedCash: number;
+  closingNotes?: string;
+}
+
+export interface CashMovementPayload {
+  type: ManualCashMovementType;
+  amount: number;
+  description?: string;
+}
+
+export interface AdminSettingsResponse {
+  settings: StoreSettings;
+  items: Array<{ key: string; value: unknown; description: string | null; updatedAt: string }>;
+  keys: Record<string, string>;
+}
+
+export interface AdminUser {
+  id: string;
+  email: string;
+  fullName: string;
+  phone: string | null;
+  role: Role;
+  isActive: boolean;
+  lastLoginAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreateUserPayload {
+  email: string;
+  password: string;
+  fullName: string;
+  phone?: string;
+  role?: Role;
+}
+
+export interface UpdateUserPayload {
+  email?: string;
+  password?: string;
+  fullName?: string;
+  phone?: string | null;
+  role?: Role;
+  isActive?: boolean;
 }

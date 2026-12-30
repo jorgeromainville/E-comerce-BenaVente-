@@ -18,6 +18,16 @@ import { AccountOverviewPage } from './pages/account/AccountOverviewPage';
 import { AddressesPage } from './pages/account/AddressesPage';
 import { OrderDetailPage } from './pages/account/OrderDetailPage';
 import { OrdersPage } from './pages/account/OrdersPage';
+import { AdminDashboardPage } from './pages/admin/AdminDashboardPage';
+import { AdminInventoryPage } from './pages/admin/AdminInventoryPage';
+import { AdminLayout } from './pages/admin/AdminLayout';
+import { AdminOrderDetailPage } from './pages/admin/AdminOrderDetailPage';
+import { AdminOrdersPage } from './pages/admin/AdminOrdersPage';
+import { AdminPosPage } from './pages/admin/AdminPosPage';
+import { AdminProductDetailPage } from './pages/admin/AdminProductDetailPage';
+import { AdminProductsPage } from './pages/admin/AdminProductsPage';
+import { AdminSettingsPage } from './pages/admin/AdminSettingsPage';
+import { AdminUsersPage } from './pages/admin/AdminUsersPage';
 
 export function App() {
   return (
@@ -45,6 +55,18 @@ export function App() {
                 </Route>
                 <Route path="/login" element={<LoginPage />} />
                 <Route path="/registro" element={<RegisterPage />} />
+                <Route path="/admin" element={<AdminLayout />}>
+                  <Route index element={<AdminDashboardPage />} />
+                  <Route path="pedidos" element={<AdminOrdersPage />} />
+                  <Route path="pedidos/:orderId" element={<AdminOrderDetailPage />} />
+                  <Route path="pos" element={<AdminPosPage />} />
+                  <Route path="productos" element={<AdminProductsPage />} />
+                  <Route path="productos/:productId" element={<AdminProductDetailPage />} />
+                  <Route path="inventario" element={<AdminInventoryPage />} />
+                  <Route path="usuarios" element={<AdminUsersPage />} />
+                  <Route path="ajustes" element={<AdminSettingsPage />} />
+                  <Route path="*" element={null} />
+                </Route>
               </Routes>
             </BrowserRouter>
           </CartProvider>
