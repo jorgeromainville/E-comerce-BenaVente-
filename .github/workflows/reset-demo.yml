@@ -1,0 +1,53 @@
+name: Reset de datos demo
+
+# Limpia ventas, pedidos, pagos, cajas, movimientos y carritos, restaura el
+# stock inicial del catálogo demo y deja la caja POS-01 abierta con S/ 150.
+# No borra catálogo ni usuarios base. Se ejecuta los lunes y a demanda.
+
+on:
+  schedule:
+    - cron: '0 8 * * 1'
+  workflow_dispatch:
+
+concurrency:
+  group: reset-demo
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  reset:
+    name: Reset transaccional de BenaVente
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Preparar pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 12.15.0
+
+      - name: Preparar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: api/pnpm-lock.yaml
+
+      - name: Instalar dependencias de la API
+        working-directory: api
+        run: pnpm install --frozen-lockfile
+
+      - name: Ejecutar reset de datos transaccionales
+        working-directory: api
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          DIRECT_URL: ${{ secrets.DIRECT_URL }}
+          RESET_CONFIRM: RESET_BENAVENTE
+        run: pnpm prisma:reset
+
+      - name: Comprobar la API en producción
+        run: curl -fsS --retry 3 --retry-delay 5 https://benavente-api.vercel.app/health

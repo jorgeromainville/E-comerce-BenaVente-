@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import { pathToFileURL } from 'node:url';
 import bcrypt from 'bcryptjs';
 import { PrismaPg } from '@prisma/adapter-pg';
 import {
@@ -121,7 +122,7 @@ const categories = [
   },
 ];
 
-const products: SeedProduct[] = [
+export const products: SeedProduct[] = [
   {
     sku: 'POL-001',
     name: 'Polo Pima Hueso',
@@ -448,6 +449,7 @@ async function seedProducts(
       cost: product.cost,
       taxRate: 18,
       minStock,
+      reservedStock: 0,
       unit: 'UNIT',
       imageUrl: product.image,
       featured: product.featured ?? false,
@@ -481,6 +483,8 @@ async function seedProducts(
                 color: variant.color,
                 colorHex: variant.colorHex,
                 minStock: variant.minStock,
+                stock: variant.stock,
+                reservedStock: 0,
                 isActive: true,
               },
             });
@@ -681,12 +685,17 @@ async function main() {
   console.log('  admin@benavente.pe / Admin123!');
 }
 
-main()
-  .catch((error) => {
-    console.error('Error al ejecutar el seed');
-    console.error(error);
-    process.exitCode = 1;
-  })
-  .finally(async () => {
-    await prisma.$disconnect();
-  });
+const isMainModule =
+  !!process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href;
+
+if (isMainModule) {
+  main()
+    .catch((error) => {
+      console.error('Error al ejecutar el seed');
+      console.error(error);
+      process.exitCode = 1;
+    })
+    .finally(async () => {
+      await prisma.$disconnect();
+    });
+}
